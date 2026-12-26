@@ -61,13 +61,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - name: Install unzip and Chromium
+        run: |
+          apt-get update
+          apt-get install -y unzip chromium
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.4"
-      - name: Install Chromium
-        run: |
-          apt-get update
-          apt-get install -y chromium
       - name: Install Emacs dependencies and run ERT
         uses: tychoish/elisp-ci@main
         with:
