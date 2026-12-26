@@ -1,0 +1,94 @@
+#+TITLE: Denote Web interface studies
+#+OPTIONS: toc:2 num:nil
+
+* Purpose and status
+:PROPERTIES:
+:CUSTOM_ID: purpose
+:END:
+
+These are interactive design studies, not a replacement production frontend.
+They read the existing local note API without changing notes. Choose between
+three different information architectures using the A/B/C controls. The URL
+preserves the selected study and note. No remote libraries or fonts are loaded.
+
+* Workbench
+:PROPERTIES:
+:CUSTOM_ID: workbench
+:END:
+
+A persistent library rail, bounded note list and reading pane suit exploratory
+navigation. Sequence IDs have their own typographic line; compact arrow buttons
+narrow the list by sequence. The reader remains visible while navigating.
+
+* Reading room
+:PROPERTIES:
+:CUSTOM_ID: reading-room
+:END:
+
+A reduced two-column library gives prose more space. The reader uses a larger
+serif treatment on neutral white or dark slate, with a distinct sans-serif
+interface. This favors sustained reading over maximum on-screen density.
+
+* Navigator
+:PROPERTIES:
+:CUSTOM_ID: navigator
+:END:
+
+A horizontally scrollable trail replaces the tall results sidebar. Command
+search is the primary entry point; structured metadata sits beside the prose
+on desktop. This favors fast jumping between notes and a wide reading area.
+
+* Shared interactions
+:PROPERTIES:
+:CUSTOM_ID: shared-interactions
+:END:
+
+Ctrl-K or Cmd-K opens a modal search palette. Title, sequence and tags match
+locally, including a simple subsequence match. Arrow keys move the selection,
+Enter opens a note, and Escape dismisses and restores focus. A visible trigger
+provides a pointer-accessible equivalent. Breadcrumbs scroll instead of wrapping.
+
+Metadata uses a YAML-like key/value structure showing actual known identifier,
+sequence, tags, modification time and filename. Links to known notes show their
+titles, not IDs. Prose keeps its own readable line height, headings and tables.
+Light/dark mode is explicitly selectable. At small widths the library rail is
+removed and bounded results sit above the note; the command palette remains
+available.
+
+* Cache and data boundaries
+:PROPERTIES:
+:CUSTOM_ID: metadata-cache
+:END:
+
+The metadata cache is keyed by local origin and API path, with a version and
+fetch time. A cached index renders immediately while refreshing in the
+background. A failed refresh clearly reports cached/offline state. Refresh is
+explicitly available. A five-minute threshold distinguishes fresh versus stale
+cached metadata. Storage failures leave a session-only index. Note bodies are
+fetched on demand and are not persisted. Existing note HTML is sanitized to
+remove executable elements, handlers and dangerous URL protocols before display.
+Remote image sources are removed from prototype note content.
+
+* Deliberate limitations
+:PROPERTIES:
+:CUSTOM_ID: limitations
+:END:
+
+These studies use JavaScript for comparison and link to the production text
+interface when scripts are unavailable. Production implementation should retain
+server-rendered baseline behavior and reuse Eliscript components. They do not
+claim offline note-body access, multi-tab cache invalidation or remote sync.
+The visible list is capped at 160 results; the palette caps at 35. Leading exported property paragraphs are moved into the structured card.
+The backend now supplies actual frontmatter titles. General frontmatter parsing
+and arbitrary nested property drawers still need production rendering work; the card uses metadata the
+API supplies plus explicitly recognized property paragraphs. No fields are fabricated. These files require no build step.
+
+* Agent source
+:PROPERTIES:
+:CUSTOM_ID: agent-source
+:END:
+
+Design guidance was consulted from the UI Designer and UX Architect definitions
+in [[https://github.com/msitarzewski/agency-agents][agency-agents]], downloaded for this task under /tmp. No agent definition
+was installed globally, and no third-party design prose or example code was
+copied into the prototype.
