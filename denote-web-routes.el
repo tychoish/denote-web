@@ -3,6 +3,7 @@
 ;; HTTP handlers for mounting in the shared webx host.
 ;;; Code:
 (require 'denote-web-render)
+(require 'denote-web-text)
 (require 'webx-apps)
 (require 'webx-dom)
 (require 'dom)
@@ -94,7 +95,10 @@
       (webx-html
        (webx-dom-render
         (webx-dom-page
-         :title "Denote" :header (webx-dom-header "Denote")
+         :title "Denote"
+         :header (webx-dom-header
+                  "Denote" :actions
+                  (list `(a ((href . ,(concat prefix "/browse"))) "Text view")))
          :scripts (list (concat prefix "/static/denote-app.mjs"))
          :body
          `(div ((id . "denote-app") (data-prefix . ,prefix) (data-scope . ,scope)
@@ -223,6 +227,9 @@
         (webx-route 'POST "/api/notes/:id/rename" #'denote-web-mutate-note)
         (webx-route 'GET "/api/repo/status" #'denote-web-sync-status)
         (webx-route 'POST "/api/repo/sync" #'denote-web-sync-trigger)
+        (webx-route 'GET "/browse" #'denote-web-text-browse)
+        (webx-route 'GET "/read/:id" #'denote-web-text-note)
+        (webx-route 'GET "/api/notes" #'denote-web-routes-index)
         (webx-route 'GET "/" #'denote-web-routes-shell)
         (webx-route 'GET "/n/:id" #'denote-web-routes-shell)
         (webx-route 'GET "/tree/:seq" #'denote-web-routes-shell)

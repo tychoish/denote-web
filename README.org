@@ -105,3 +105,18 @@ persistence and subset history. No live notes are needed.
 Required =elisp_validate= runs on a dedicated sprite. The repository includes
 Elisp CI, client checks, and a Chromium browser acceptance job. No production
 server, note mutations, or network exposure happen when loading the package.
+
+* Text interface
+:PROPERTIES:
+:CUSTOM_ID: text-interface
+:END:
+
+The header's =Text view= link opens =/browse= under the app mount.
+This server-rendered interface needs neither JavaScript nor CSS. Its GET form
+searches titles and tags in the warm index; results have stable title/ID ordering
+and pages of 100 notes. The =q= and =page= query parameters preserve navigation.
+
+=/read/:id= displays the exported note with ordinary links and no client scripts.
+Internal note links remain in the text interface. The enhanced application and
+existing JSON endpoints remain available; =GET /api/notes= is also a canonical
+collection alias for the index representation.
