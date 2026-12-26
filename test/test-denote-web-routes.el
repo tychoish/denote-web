@@ -48,6 +48,32 @@
           (should (string-match-p "20261226T090000" (webx-response-body result))))
       (delete-directory directory t))))
 
+(ert-deftest denote-web-routes-async-literal-search-with-plain-grep ()
+  (skip-unless (executable-find "grep"))
+  (let* ((directory (make-temp-file "denote-web-search-" t))
+         (denote-directory directory)
+         (path (expand-file-name "20261226T090000--test.org" directory))
+         (denote-web-index--paths (make-hash-table :test #'equal))
+         (result nil)
+         (request (webx-request-create :query '(("q" . "needle[")))))
+    (unwind-protect
+        (progn
+          (write-region "A literal needle[ in text" nil path nil 'silent)
+          (setf (map-elt denote-web-index--paths path) "20261226T090000")
+          (setf (webx-request-state request)
+                (list :webx-respond (lambda (_req response) (setq result response))))
+          (should (eq :async
+                      (cl-letf (((symbol-function 'executable-find)
+                                 (lambda (program &rest _)
+                                   (and (equal program "grep") "/usr/bin/grep"))))
+                        (denote-web-routes-search request))))
+          (let ((deadline (+ (float-time) 5)))
+            (while (and (not result) (< (float-time) deadline))
+              (accept-process-output nil 0.05)))
+          (should result)
+          (should (string-match-p "20261226T090000" (webx-response-body result))))
+      (delete-directory directory t))))
+
 (ert-deftest denote-web-routes-saved-views-keep-tag-semantics ()
   (should (equal "+work" (denote-web-routes--filter-text "work")))
   (should (equal "(and +work (not +done))"

@@ -161,6 +161,9 @@
       (let ((git-root (locate-dominating-file root ".git")))
         (list :root git-root :command
               (list "git" "grep" "-lFz" "-e" query "--" (file-relative-name root git-root)))))
+     ((executable-find "grep")
+      (list :root root :command
+            (append (list "grep" "-rlFZ" "-e" query "--") (denote-directories))))
      (t nil))))
 
 (defun denote-web-routes-search (request)
