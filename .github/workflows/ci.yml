@@ -72,7 +72,7 @@ jobs:
         uses: tychoish/elisp-ci@main
         with:
           elpaish: true
-          dependencies: magit-dash
+          dependencies: denote denote-sequence webx magit-dash
           cache-dir: .ci-elpa
       - run: bun install --frozen-lockfile
       - run: bun run build:eli
