@@ -1,0 +1,13 @@
+{
+  "sourceRoot": "frontend",
+  "entries": [
+    "denote-app.eli",
+    "filter.eli",
+    "tree.eli",
+    "table.eli",
+    "reader.eli"
+  ],
+  "outDir": "assets/raw",
+  "portableEntries": [],
+  "cache": false
+}

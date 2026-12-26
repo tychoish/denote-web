@@ -1,0 +1,107 @@
+#+title: denote-web
+
+A mobile-friendly Denote browser and optional capture interface on webx.
+Note files remain the source of truth; canonical URLs use immutable IDs.
+
+* Running
+:PROPERTIES:
+:CUSTOM_ID: running
+:END:
+Install Denote 4.1+, denote-sequence 0.3+, and webx 0.1+ on load-path.
+Require =denote-web= and call =M-x denote-web-open-browser=.
+The default mount is =/denote=. Loading the package starts no server.
+=denote-web-stop= removes this app and preserves sibling applications.
+
+The warm index refreshes individual notes on saves and renames. Bulk
+Denote-tree operations and magit-dash post-operation hooks refresh affected
+paths, falling back to a full metadata refresh when no paths are available.
+Unchanged file content is reused by modification time and size.
+
+* Browser interface
+:PROPERTIES:
+:CUSTOM_ID: interface
+:END:
+- Tree: collapsible hierarchy with remembered folds, sequence-prefix
+  narrowing, breadcrumbs, depth limits and dimmed matching ancestors.
+- Table: natural sequence sorting, sortable headers, configurable columns
+  for sequence, title, tags, ID, filename, directory and modification time.
+- Reader: Org HTML, stable Denote/custom/heading links, ancestor navigation,
+  backlinks and browser Back/Forward history.
+- Search: asynchronous literal content search using ripgrep, with git-grep
+  fallback for tracked notes when ripgrep is unavailable.
+
+The shared webx runtime provides fuzzy matching, fold persistence, mobile
+shell behavior, and reconnecting WebSocket updates. Ctrl+K focuses the filter.
+Combine =+tag=, =-tag=, =seq:7a= and boolean forms such as
+=(and +work (not +done))=. Bare text performs fuzzy title matching in the
+browser. Denote-dash saved tag filters retain tag semantics when selected.
+The Unsequenced checkbox controls notes without signatures.
+
+On phone viewports, bottom tabs switch Tree, Table, Reader and Search.
+Controls use 44px touch targets and inputs use a 16px font.
+
+Org export disables Babel execution. Markdown uses pandoc when installed;
+text notes and unavailable/failed exports use escaped preformatted text.
+
+* Optional writes and synchronization
+:PROPERTIES:
+:CUSTOM_ID: optional-writes
+:END:
+=denote-web-allow-mutations= and =denote-web-allow-repo-sync= default to nil.
+When enabled, capability flags show Capture/Edit note and Sync repository
+controls. Mutations call official Denote APIs, retain IDs, and reject notes
+with unsaved Emacs edits. Repository sync discovers the containing registered
+magit-dash repository and rejects overlapping requests with HTTP 409.
+Inbound fetch/pull/commit/sync hooks preserve other configured hooks.
+
+Shared webx-tailnet middleware checks peers, origins and CSRF. The app does
+not enable Tailscale Serve automatically. For Tailnet HTTPS, enable Serve
+in the Tailscale account, configure webx for =tailscale-serve= mode, and use
+=M-x webx-tailnet-serve-enable= for the running shared host. The host's
+Tailnet HTTPS smoke test is pending account-side Serve enablement.
+
+* Routes
+:PROPERTIES:
+:CUSTOM_ID: routes
+:END:
+All paths are relative to the mount prefix.
+
+| Route                         | Behavior                              |
+|-------------------------------+---------------------------------------|
+| GET /                         | Browser shell                         |
+| GET /n/:id                    | Stable note page                      |
+| GET /seq/:seq                 | 302 to canonical ID; 409 if ambiguous |
+| GET /tree/:seq                | Sequence subset                       |
+| GET /:filename                | Indexed legacy filename redirect      |
+| GET /api/index.json           | Notes, tags, saved filters, flags     |
+| GET /api/notes/:id             | HTML, backlinks and breadcrumbs       |
+| GET /api/search?q=             | Async literal content search          |
+| GET /api/repo/status          | Async git and synchronization status  |
+| POST /api/repo/sync           | Opt-in async synchronization           |
+| POST /api/notes               | Opt-in capture                        |
+| POST /api/notes/:id/retag      | Opt-in tag update                     |
+| POST /api/notes/:id/rename     | Opt-in title/tag/sequence update       |
+
+WebSocket topics are =index-updated=, =note-renamed= and =sync-status=.
+
+* Development and verification
+:PROPERTIES:
+:CUSTOM_ID: development
+:END:
+Run =make test= in an isolated Emacs with dependencies on EMACSLOADPATH.
+Sync tests also need magit-dash. =bun install --frozen-lockfile= installs
+pinned client tooling; =bun run check:eli=, =bun run build:eli= and =bun test=
+check the Eliscript modules and client unit tests. Browser assets and source
+maps in =assets/dist/= are included in the package recipe.
+
+=bun run test:browser= runs real Chromium against a separate batch Emacs,
+temporary sample notes and an owned loopback listener on an ephemeral port.
+Set CHROMIUM_PATH for an alternate browser binary. Installed Emacs packages
+are used by default; DENOTE_WEB_PACKAGE_DIRECTORY can select another package
+store. The tests cover desktop/mobile navigation, capture, origin rejection,
+WebSocket rename refresh, sync completion, fuzzy filtering, collapse
+persistence and subset history. No live notes are needed.
+
+Required =elisp_validate= runs on a dedicated sprite. The repository includes
+Elisp CI, client checks, and a Chromium browser acceptance job. No production
+server, note mutations, or network exposure happen when loading the package.

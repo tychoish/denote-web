@@ -1,0 +1,15 @@
+{
+  "name": "denote-web-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:eli": "eliscript-build --config eliscript.json && bun scripts/bundle-dist.mjs",
+    "check:eli": "eliscript-check --config eliscript.json",
+    "test": "bun test test/frontend",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "eliscript": "0.1.6"
+  }
+}

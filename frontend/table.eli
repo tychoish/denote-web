@@ -1,0 +1,44 @@
+(module denote.table
+  (import "./reader.eli" element noteLink)
+  (defun sortNotes (notes column descending)
+    (let ((result (js-call notes :slice)))
+      (js-call result :sort
+        (lambda (a b)
+          (* (if descending -1 1)
+             (js-call (js* "String(a[column] ?? '')") :localeCompare (js* "String(b[column] ?? '')")
+                      "en" (js-object :numeric t :sensitivity "base"))))) result))
+  (defun renderTable (doc panel notes prefix openNote state render)
+    (js-call panel :replaceChildren)
+    (let ((controls (element doc "fieldset" nil)) (table (element doc "table" nil))
+          (head (element doc "thead" nil)) (row (element doc "tr" nil)) (body (element doc "tbody" nil)))
+      (js-call controls :append (element doc "legend" "Columns"))
+      (js-call (js-array "sequence" "title" "tags" "id" "filename" "directory" "modified") :forEach
+        (lambda (column)
+          (let ((label (element doc "label" column)) (check (element doc "input" nil)))
+            (put check :type "checkbox") (put check :checked (js-call (get state :columns) :includes column))
+            (js-call check :addEventListener "change"
+              (lambda ()
+                (put state :columns (if (get check :checked) (js-call (get state :columns) :concat (js-array column))
+                                       (js-call (get state :columns) :filter (lambda (name) (not (= name column))))))
+                (funcall render)))
+            (js-call label :prepend check) (js-call controls :append label))))
+      (js-call (get state :columns) :forEach
+        (lambda (column)
+          (let ((cell (element doc "th" nil)) (button (element doc "button" column)))
+            (js-call button :addEventListener "click"
+              (lambda () (put state :descending (and (= column (get state :sort)) (not (get state :descending))))
+                         (put state :sort column) (funcall render)))
+            (js-call cell :append button) (js-call row :append cell))))
+      (js-call head :append row)
+      (js-call (sortNotes notes (get state :sort) (get state :descending)) :forEach
+        (lambda (note)
+          (let ((tr (element doc "tr" nil)))
+            (js-call (get state :columns) :forEach
+              (lambda (column)
+                (let ((td (element doc "td" nil)))
+                  (if (= column "title") (js-call td :append (noteLink doc note prefix openNote))
+                    (put td :textContent (if (= column "tags") (js-call (get note :tags) :join ", ") (get note column))))
+                  (js-call tr :append td))))
+            (js-call body :append tr))))
+      (js-call table :append head body) (js-call panel :append controls table)))
+  (export sortNotes renderTable))
