@@ -41,6 +41,14 @@
           (push (match-string 1) targets))
         (delete-dups targets)))))
 
+(defun denote-web-index--title (path)
+  "Return PATH's front-matter title, falling back to its filename title."
+  (let* ((type (denote-filetype-heuristics path))
+         (title (when type (denote-retrieve-front-matter-title-value path type))))
+    (if (and (stringp title) (not (string-empty-p title)))
+        title
+      (denote-retrieve-filename-title path))))
+
 (defun denote-web-index--metadata (path id)
   "Return cached or fresh metadata for PATH with identifier ID."
   (let* ((attributes (file-attributes path))
@@ -51,7 +59,7 @@
              (equal (plist-get cached :mtime) mtime))
         cached
       (list :id id :path (expand-file-name path)
-            :title (denote-retrieve-filename-title path)
+            :title (denote-web-index--title path)
             :sequence (or (denote-retrieve-filename-signature path) "")
             :tags (split-string (or (denote-retrieve-filename-keywords path) "") "_" t)
             :mtime mtime :links (denote-web-index--links path)))))

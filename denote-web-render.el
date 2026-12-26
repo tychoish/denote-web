@@ -81,7 +81,9 @@
                 (if (string-empty-p anchor) ""
                   (concat "#" (url-hexify-string anchor)))
                 (org-html-encode-plain-text id)
-                (or description (org-html-encode-plain-text id))))
+                (or description
+                    (org-html-encode-plain-text
+                     (or (plist-get (denote-web-index-get id) :title) id)))))
     (org-html-link link description info)))
 
 (defun denote-web-render--org (prefix)
