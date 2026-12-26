@@ -160,7 +160,7 @@
      ((and (executable-find "git") (locate-dominating-file root ".git"))
       (let ((git-root (locate-dominating-file root ".git")))
         (list :root git-root :command
-              (list "git" "grep" "-lFz" "-e" query "--" (file-relative-name root git-root)))))
+              (list "git" "grep" "--untracked" "-lFz" "-e" query "--" (file-relative-name root git-root)))))
      ((executable-find "grep")
       (list :root root :command
             (append (list "grep" "-rlFZ" "-e" query "--") (denote-directories))))
@@ -179,6 +179,7 @@
             (default-directory root))
         (make-process
          :name "denote-web-search" :buffer buffer :noquery t
+         :connection-type (quote pipe)
          :command (plist-get search :command)
          :sentinel
          (lambda (process _event)
