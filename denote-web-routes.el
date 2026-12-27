@@ -203,6 +203,11 @@
                                           (input ((id . "denote-content-query") (type . "search") (required . "required")))
                                           (button ((type . "submit")) "Search"))
                                     (div ((id . "denote-results")) " ")))
+                    (div ((id . "denote-list-resizer") (class . "denote-resizer")
+                          (role . "separator") (aria-orientation . "vertical")
+                          (aria-label . "Resize notes sidebar")
+                          (aria-valuemin . "220") (aria-valuemax . "600")
+                          (aria-valuenow . "340") (tabindex . "0")) "")
                     (article ((id . "denote-reader") (data-webx-panel . "reader"))
                              (p nil "Choose a note or use Find a note to search.")))
                ,(webx-command-menu

@@ -121,6 +121,57 @@
                          (not (js-call displayMenu :contains (get event :target))))
                 (put displayMenu :open false)
                 (js-call displayMenu :removeAttribute "open"))))))
+      (let ((resizer (js-call doc :getElementById "denote-list-resizer"))
+            (applyWidth nil)
+            (clampWidth nil)
+            (currentWidth 340))
+        (setq clampWidth
+          (lambda (value)
+            (js-call (js* "Math") :max 220 (js-call (js* "Math") :min 600 value))))
+        (setq applyWidth
+          (lambda (value)
+            (let ((next (funcall clampWidth value)))
+              (setq currentWidth next)
+              (js-call (get root :style) :setProperty "--denote-list-width" (str next "px"))
+              (when resizer
+                (js-call resizer :setAttribute "aria-valuenow" (str next)))
+              (try (js-call (get win :localStorage) :setItem "denote-list-width" (str next)) (catch _error nil)))))
+        (let ((stored nil))
+          (try (setq stored (js-call (get win :localStorage) :getItem "denote-list-width")) (catch _error nil))
+          (when stored
+            (let ((parsed (js-call (js* "globalThis") :Number stored)))
+              (when (and parsed (> parsed 0))
+                (funcall applyWidth parsed)))))
+        (when resizer
+          (js-call resizer :addEventListener "keydown"
+            (lambda (event)
+              (let ((key (get event :key)))
+                (cond
+                  ((= key "ArrowLeft")
+                   (js-call event :preventDefault)
+                   (funcall applyWidth (- currentWidth 20)))
+                  ((= key "ArrowRight")
+                   (js-call event :preventDefault)
+                   (funcall applyWidth (+ currentWidth 20)))))))
+          (js-call resizer :addEventListener "pointerdown"
+            (lambda (event)
+              (js-call event :preventDefault)
+              (js-call resizer :setAttribute "data-dragging" "true")
+              (let ((onMove nil)
+                    (onUp nil))
+                (setq onMove
+                  (lambda (moveEvent)
+                    (let ((rect (js-call root :getBoundingClientRect)))
+                      (funcall applyWidth (js-call (js* "Math") :round (- (get moveEvent :clientX) (get rect :left)))))))
+                (setq onUp
+                  (lambda ()
+                    (js-call resizer :removeAttribute "data-dragging")
+                    (js-call doc :removeEventListener "pointermove" onMove)
+                    (js-call doc :removeEventListener "pointerup" onUp)
+                    (js-call doc :removeEventListener "pointercancel" onUp)))
+                (js-call doc :addEventListener "pointermove" onMove)
+                (js-call doc :addEventListener "pointerup" onUp)
+                (js-call doc :addEventListener "pointercancel" onUp))))))
       (js-call (js-call doc :getElementById "denote-refresh") :addEventListener "click" refresh)
       (js-object :workspace workspace :commandMenu menu)))
   (export validateIndex installUX))
