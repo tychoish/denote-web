@@ -37,6 +37,10 @@
   "Whether browser requests may initiate repository synchronization."
   :type 'boolean)
 
+(defcustom denote-web-include-unsequenced t
+  "Whether notes without a sequence identifier are included in rendered views."
+  :type 'boolean)
+
 ;;;###autoload
 (defun denote-web-register ()
   "Register Denote routes with the shared webx app registry."

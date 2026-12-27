@@ -1729,14 +1729,47 @@ function sortNotes(notes, column, descending) {
   {
     let result = notes["slice"]();
     result["sort"]((a, b) => {
-      return numericMul(__eliscript_truthy7(descending) ? -1 : 1, String(a[column] ?? "")["localeCompare"](String(b[column] ?? ""), "en", { "numeric": true, "sensitivity": "base" }));
+      {
+        const __eliscript_value_1 = String(a[column] ?? "");
+        const __eliscript_value_2 = String(b[column] ?? "");
+        {
+          let va = __eliscript_value_1;
+          let vb = __eliscript_value_2;
+          if (column === "sequence" && va === "" && !(vb === "")) {
+            return 1;
+          } else {
+            if (column === "sequence" && vb === "" && !(va === "")) {
+              return -1;
+            } else {
+              return numericMul(__eliscript_truthy7(descending) ? -1 : 1, va["localeCompare"](vb, "en", { "numeric": true, "sensitivity": "base" }));
+            }
+          }
+        }
+      }
     });
     return result;
+  }
+}
+function titleOnlyLink(doc, note, prefix, openNote) {
+  {
+    let link = element(doc, "a", note["title"]);
+    link["setAttribute"]("class", "denote-note-title");
+    link["href"] = noteURL(prefix, note["id"]);
+    link["addEventListener"]("click", (event) => {
+      if (!__eliscript_truthy7(modifiedClick(event))) {
+        event["preventDefault"]();
+        return openNote(note["id"], "", true);
+      } else {
+        return null;
+      }
+    });
+    return link;
   }
 }
 function renderTable(doc, panel, notes, prefix, openNote, state, render) {
   {
     let filterInput = doc["getElementById"]("denote-filter");
+    let showSequenceCol = state["columns"]["includes"]("sequence");
     let toolbar = element(doc, "div", null);
     let searchWrap = element(doc, "div", null);
     let backBtn = element(doc, "button", "← Tree");
@@ -1752,6 +1785,19 @@ function renderTable(doc, panel, notes, prefix, openNote, state, render) {
     panel["replaceChildren"]();
     toolbar["setAttribute"]("class", "denote-table-toolbar");
     searchWrap["setAttribute"]("class", "denote-table-search");
+    backBtn["type"] = "button";
+    backBtn["setAttribute"]("class", "denote-table-back");
+    backBtn["setAttribute"]("title", "Return to tree and reader view");
+    backBtn["addEventListener"]("click", () => {
+      {
+        let treeTab = doc["querySelector"]('[data-webx-tab="tree"]');
+        if (__eliscript_truthy7(treeTab)) {
+          return treeTab["click"]();
+        } else {
+          return null;
+        }
+      }
+    });
     search["type"] = "search";
     search["placeholder"] = "Filter table (+tag, -tag, seq:7a, title)…";
     search["setAttribute"]("aria-label", "Filter table notes");
@@ -1784,19 +1830,6 @@ function renderTable(doc, panel, notes, prefix, openNote, state, render) {
         }
       } else {
         return null;
-      }
-    });
-    backBtn["type"] = "button";
-    backBtn["setAttribute"]("class", "denote-table-back");
-    backBtn["setAttribute"]("title", "Return to tree and reader view");
-    backBtn["addEventListener"]("click", () => {
-      {
-        let treeTab = doc["querySelector"]('[data-webx-tab="tree"]');
-        if (__eliscript_truthy7(treeTab)) {
-          return treeTab["click"]();
-        } else {
-          return null;
-        }
       }
     });
     count["setAttribute"]("class", "denote-table-count");
@@ -1845,7 +1878,7 @@ function renderTable(doc, panel, notes, prefix, openNote, state, render) {
           cell["setAttribute"]("aria-sort", __eliscript_truthy7(state["descending"]) ? "descending" : "ascending");
         }
         button["addEventListener"]("click", () => {
-          state["descending"] = ((__eliscript_value_1) => __eliscript_truthy7(__eliscript_value_1) ? !__eliscript_truthy7(state["descending"]) : __eliscript_value_1)(sorted);
+          state["descending"] = ((__eliscript_value_3) => __eliscript_truthy7(__eliscript_value_3) ? !__eliscript_truthy7(state["descending"]) : __eliscript_value_3)(sorted);
           state["sort"] = column;
           return render();
         });
@@ -1862,13 +1895,40 @@ function renderTable(doc, panel, notes, prefix, openNote, state, render) {
             let td = element(doc, "td", null);
             td["setAttribute"]("class", String("denote-col-") + String(column));
             if (column === "title") {
-              td["append"](noteLink(doc, note, prefix, openNote));
+              td["append"](__eliscript_truthy7(showSequenceCol) ? titleOnlyLink(doc, note, prefix, openNote) : noteLink(doc, note, prefix, openNote));
             } else {
-              {
-                let text = column === "tags" ? d(note["tags"], "join", ", ") : ((__eliscript_value_2) => __eliscript_truthy7(__eliscript_value_2) ? __eliscript_value_2 : "")(note[column]);
-                td["textContent"] = text;
-                if (numericRelation(">", (text ?? []).length, 0)) {
-                  td["setAttribute"]("title", text);
+              if (column === "tags") {
+                ((__eliscript_value_4) => __eliscript_truthy7(__eliscript_value_4) ? __eliscript_value_4 : [])(note["tags"])["forEach"]((tag, index) => {
+                  if (numericRelation(">", index, 0)) {
+                    td["append"](" ");
+                  }
+                  {
+                    let tagLink = element(doc, "a", tag);
+                    tagLink["setAttribute"]("class", "denote-table-tag");
+                    tagLink["href"] = String(prefix) + String("/?filter=%2B") + String(globalThis["encodeURIComponent"](tag));
+                    tagLink["addEventListener"]("click", (event) => {
+                      if (!__eliscript_truthy7(modifiedClick(event))) {
+                        event["preventDefault"]();
+                        if (__eliscript_truthy7(filterInput)) {
+                          filterInput["value"] = String("+") + String(tag);
+                          return render();
+                        } else {
+                          return null;
+                        }
+                      } else {
+                        return null;
+                      }
+                    });
+                    return td["append"](tagLink);
+                  }
+                });
+              } else {
+                {
+                  let text = ((__eliscript_value_5) => __eliscript_truthy7(__eliscript_value_5) ? __eliscript_value_5 : "")(note[column]);
+                  td["textContent"] = text;
+                  if (numericRelation(">", (text ?? []).length, 0)) {
+                    td["setAttribute"]("title", text);
+                  }
                 }
               }
             }
@@ -1888,5 +1948,5 @@ export {
   sortNotes
 };
 
-//# debugId=760312506DBED2BE64756E2164756E21
+//# debugId=B6AD2163D1D5446964756E2164756E21
 //# sourceMappingURL=table.mjs.map

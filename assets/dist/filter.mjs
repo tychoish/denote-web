@@ -1750,16 +1750,33 @@ function retainAncestors(notes, matches, prefix) {
     return globalThis.Object["assign"]({}, note, { "dimmed": !__eliscript_truthy7(matches["includes"](note)) });
   });
 }
-function renderTree(doc, panel, notes, prefix, openNote, scope, depth, narrow, collapse) {
+function compareSequences(a, b) {
+  {
+    let sa = ((__eliscript_value_5) => __eliscript_truthy7(__eliscript_value_5) ? __eliscript_value_5 : "")(a["sequence"]);
+    let sb = ((__eliscript_value_6) => __eliscript_truthy7(__eliscript_value_6) ? __eliscript_value_6 : "")(b["sequence"]);
+    if (sa === "" && sb === "") {
+      return ((__eliscript_value_7) => __eliscript_truthy7(__eliscript_value_7) ? __eliscript_value_7 : "")(a["title"])["localeCompare"](((__eliscript_value_8) => __eliscript_truthy7(__eliscript_value_8) ? __eliscript_value_8 : "")(b["title"]), "en", { "sensitivity": "base" });
+    } else {
+      if (sa === "") {
+        return 1;
+      } else {
+        if (sb === "") {
+          return -1;
+        } else {
+          return sa["localeCompare"](sb, "en", { "numeric": true });
+        }
+      }
+    }
+  }
+}
+function renderTree(doc, panel, notes, prefix, openNote, scope, depth, _narrow, collapse) {
   panel["replaceChildren"]();
   {
     let root = element(doc, "ul", null);
     let nodes = new globalThis.Map;
     let base = (sequenceParts(scope) ?? []).length;
     let sorted = notes["slice"]();
-    sorted["sort"]((a, b) => {
-      return a["sequence"]["localeCompare"](b["sequence"], "en", { "numeric": true });
-    });
+    sorted["sort"](compareSequences);
     sorted["forEach"]((note) => {
       if (numericRelation("<=", depth, 0) || numericRelation("<=", numericSub((sequenceParts(note["sequence"]) ?? []).length, base), depth)) {
         {
@@ -1767,7 +1784,6 @@ function renderTree(doc, panel, notes, prefix, openNote, scope, depth, narrow, c
           let details = element(doc, "details", null);
           let summary = element(doc, "summary", null);
           let children = element(doc, "ul", null);
-          let scopeButton = element(doc, "button", "↳");
           if (__eliscript_truthy7(note["dimmed"])) {
             item["setAttribute"]("class", "dimmed");
           }
@@ -1775,31 +1791,6 @@ function renderTree(doc, panel, notes, prefix, openNote, scope, depth, narrow, c
           details["open"] = __eliscript_truthy7(collapse) ? collapse["store"]["isOpen"](note["id"], true) : true;
           summary["setAttribute"]("title", "Expand or collapse children");
           summary["append"](noteLink(doc, note, prefix, openNote));
-          if (numericRelation(">", (note["sequence"] ?? []).length, 0)) {
-            scopeButton["setAttribute"]("class", "denote-narrow-btn");
-            scopeButton["setAttribute"]("type", "button");
-            scopeButton["setAttribute"]("aria-label", String("Narrow tree to sequence ") + String(note["sequence"]));
-            scopeButton["setAttribute"]("title", String("Narrow tree to sequence ") + String(note["sequence"]));
-            scopeButton["addEventListener"]("click", (event) => {
-              event["preventDefault"]();
-              return narrow(note["sequence"]);
-            });
-            summary["append"](scopeButton);
-          }
-          if (__eliscript_truthy7(collapse)) {
-            summary["addEventListener"]("click", (event) => {
-              if (!(__eliscript_truthy7(event["defaultPrevented"]) || __eliscript_truthy7(event["target"]["closest"]("a,button,input,select")))) {
-                event["preventDefault"]();
-                {
-                  let value = !__eliscript_truthy7(details["open"]);
-                  collapse["store"]["setOpen"](note["id"], value);
-                  return details["open"] = value;
-                }
-              } else {
-                return null;
-              }
-            });
-          }
           details["append"](summary, children);
           item["append"](details);
           return nodes["set"](note["id"], { "item": item, "children": children, "note": note });
@@ -1968,5 +1959,5 @@ export {
   parseFilter
 };
 
-//# debugId=D73080566538A53664756E2164756E21
+//# debugId=D6128A24AC2EBC3464756E2164756E21
 //# sourceMappingURL=filter.mjs.map

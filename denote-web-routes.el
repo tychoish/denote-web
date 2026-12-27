@@ -13,6 +13,7 @@
 (require 'denote-web-mutate)
 (defvar denote-web-allow-mutations)
 (defvar denote-web-allow-repo-sync)
+(defvar denote-web-include-unsequenced t)
 
 (defun denote-web-routes--public-note (note)
   "Convert indexed NOTE to a JSON-safe public representation."
@@ -56,13 +57,18 @@
 
 (defun denote-web-routes-index (_request)
   "Return the warm index for REQUEST without rescanning disk."
-  (webx-json (list :tags (vconcat (delete-dups (seq-mapcat (lambda (note) (copy-sequence (plist-get note :tags)))
-                                                     (map-values denote-web-index--ids))))
-                   :views (vconcat (denote-web-routes--saved-views))
-                   :mutations (if denote-web-allow-mutations t :false)
-                   :repoSync (if denote-web-allow-repo-sync t :false)
-                   :notes (vconcat (seq-map #'denote-web-routes--public-note
-                                           (map-values denote-web-index--ids))))))
+  (let ((notes (if denote-web-include-unsequenced
+                   (map-values denote-web-index--ids)
+                 (seq-filter (lambda (note)
+                               (not (string-empty-p (or (plist-get note :sequence) ""))))
+                             (map-values denote-web-index--ids)))))
+    (webx-json (list :tags (vconcat (delete-dups (seq-mapcat (lambda (note) (copy-sequence (plist-get note :tags)))
+                                                             notes)))
+                     :views (vconcat (denote-web-routes--saved-views))
+                     :mutations (if denote-web-allow-mutations t :false)
+                     :repoSync (if denote-web-allow-repo-sync t :false)
+                     :includeUnsequenced (if denote-web-include-unsequenced t :false)
+                     :notes (vconcat (seq-map #'denote-web-routes--public-note notes))))))
 
 (defun denote-web-routes-note (request)
   "Return rendered content for the ID in REQUEST."

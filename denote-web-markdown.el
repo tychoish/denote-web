@@ -18,9 +18,13 @@
 
 (defun denote-web-render--markdown-frontmatter ()
   "Read a leading YAML/TOML front-matter block without modifying the buffer.
-Return :format, :source and :end, or nil for absent/unclosed delimiters."
+Skips leading Org-style `#+key: value' lines and blank lines before the
+delimiter.  Return :format, :source and :end, or nil for absent/unclosed
+delimiters."
   (save-excursion
     (goto-char (point-min))
+    (while (looking-at "\\(?:#\\+[A-Za-z0-9_-]+:.*\\|[ \t]*\\)\n")
+      (goto-char (match-end 0)))
     (when (looking-at "\\(---\\|\\+\\+\\+\\)[ \t]*$")
       (let* ((delimiter (match-string 1))
              (format (if (equal delimiter "---") "yaml" "toml"))
