@@ -120,3 +120,28 @@ and pages of 100 notes. The =q= and =page= query parameters preserve navigation.
 Internal note links remain in the text interface. The enhanced application and
 existing JSON endpoints remain available; =GET /api/notes= is also a canonical
 collection alias for the index representation.
+
+* Reading workspace
+:PROPERTIES:
+:CUSTOM_ID: reading-workspace
+:END:
+
+The main interface combines a serif reader with a library/filter sidebar and
+note-navigation sidebar. The Library and Notes buttons independently collapse
+the sidebars and remember their state for this mount. Compact ancestor links
+remain horizontally scrollable; note sequence badges are separate from titles.
+Metadata appears in an inset, collapsible definition list beside the prose.
+On phones, the panes stack and the metadata card expands to the available width.
+
+Ctrl-K or Command-K opens the note palette. Arrow keys choose a result, Enter
+opens it, and Escape closes it and restores focus. The visible search button
+provides the same operation without a shortcut. Theme and refresh controls are
+in the compact command bar. Saved views, composable filters, table mode, content
+search and configured mutation/sync controls retain their existing behavior.
+
+The browser caches metadata per mount for immediate filtering while refreshing.
+A status message distinguishes cached/stale/offline results from a successful
+refresh; storage failures fall back to the current session. Note bodies are not
+persisted by this cache. Exported note HTML is restricted before insertion:
+executable elements, non-HTML namespaces, handlers and unsupported URL schemes
+are removed. The independent Text view remains available without JavaScript.

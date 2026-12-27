@@ -2,6 +2,7 @@
   (import "./filter.eli" parseFilter matchesFilter)
   (import "./tree.eli" retainAncestors withinPrefix renderTree)
   (import "./table.eli" renderTable)
+  (import "./ux.eli" readCache writeCache installUX)
   (import "./reader.eli" noteURL selectTab element noteLink renderReader)
   (defun initialState () (js-object :tab "tree" :query "" :notes (js-array)))
   (defun loadModule (path) (js* "import(path)"))
@@ -21,7 +22,7 @@
            (collapse (js-object :bindDisclosures (get (get runtime :collapse) :bindDisclosures)
                                 :store (js-call (get runtime :collapse) :createCollapseStore (js-object :key (str "denote" prefix)))))
            (mobile (js-call (get runtime :mobile) :initMobileShell (js-object :document doc :window win)))
-           (render nil) (refresh nil) (openNote nil) (activate nil) (narrow nil) (mutate nil))
+           (render nil) (receiveIndex nil) (refresh nil) (openNote nil) (activate nil) (narrow nil) (mutate nil))
       (put state :ready nil)
       (setq activate
         (lambda (tab)
@@ -59,7 +60,7 @@
               :then (lambda (data)
                       (when (= ticket (get state :request))
                         (put state :current id)
-                        (renderReader doc reader data prefix openNote)
+                        (renderReader doc reader data prefix openNote (get state :notes))
                         (funcall activate "reader")
                         (when hash
                           (let ((anchor (js-call doc :getElementById (js-call (js* "globalThis") :decodeURIComponent (js-call hash :slice 1)))))
@@ -87,11 +88,8 @@
               (renderTable doc table matches prefix openNote state render)
               (put status :textContent (str (js-length matches) " matching notes")))
             (catch err (put status :textContent (str err))))))
-      (setq refresh
-        (lambda ()
-          (js-call (js-call (funcall (get win :fetch) (str prefix "/api/index.json")) :then
-                            (lambda (response) (unless (get response :ok) (throw (new globalThis.Error "Cannot load index"))) (js-call response :json)))
-            :then (lambda (index)
+      (setq receiveIndex
+        (lambda (index)
                     (put state :notes (get index :notes))
                     (put state :views (get index :views))
                     (let ((select (js-call doc :getElementById "denote-view")))
@@ -123,7 +121,20 @@
                         (js-call sync :addEventListener "click" (lambda () (funcall mutate "/api/repo/sync" (js-object))))
                         (js-call controls :append sync)))
                     (funcall render)
-                    (when (get state :current) (funcall openNote (get state :current) (get (get win :location) :hash) false))))))
+                    (when (get state :current) (funcall openNote (get state :current) (get (get win :location) :hash) false))))
+      (setq refresh
+        (lambda ()
+          (put (js-call doc :getElementById "denote-cache-status") :textContent "Refreshing metadata…")
+          (js-call
+            (js-call (js-call (funcall (get win :fetch) (str prefix "/api/index.json")) :then
+                              (lambda (response) (unless (get response :ok) (throw (new globalThis.Error "Cannot load index"))) (js-call response :json)))
+              :then (lambda (index)
+                      (funcall receiveIndex index)
+                      (put (js-call doc :getElementById "denote-cache-status") :textContent
+                           (if (writeCache win prefix index) "Metadata synced locally" "Metadata ready · session only"))))
+            :catch (lambda (_error)
+                     (put (js-call doc :getElementById "denote-cache-status") :textContent
+                          (if (> (js-length (get state :notes)) 0) "Offline · cached metadata · retry refresh" "Connection failed · retry refresh"))))))
       (js-call (js-call doc :getElementById "denote-view") :addEventListener "change"
         (lambda (event)
           (let ((view (js-call (get state :views) :find (lambda (candidate) (= (get candidate :name) (get (get event :target) :value))))))
@@ -146,9 +157,6 @@
                         (js-call (get state :notes) :forEach
                           (lambda (note) (when (js-call (get data :ids) :includes (get note :id))
                                           (js-call results :append (noteLink doc note prefix openNote)))))))))))
-      (js-call doc :addEventListener "keydown" (lambda (event)
-        (when (and (or (get event :ctrlKey) (get event :metaKey)) (= (get event :key) "k"))
-          (js-call event :preventDefault) (js-call input :focus))))
       (js-call (js-call doc :querySelectorAll "[data-webx-tab]") :forEach
         (lambda (button) (js-call button :addEventListener "click" (lambda () (funcall activate (js-call button :getAttribute "data-webx-tab"))))))
       (js-call win :addEventListener "popstate"
@@ -168,6 +176,13 @@
       (js-call win :addEventListener "unhandledrejection"
         (lambda (event) (put status :textContent (str (get event :reason))) (js-call event :preventDefault)))
       (funcall activate (or (js-call root :getAttribute "data-tab") "tree"))
+      (installUX doc prefix state openNote refresh)
+      (let ((cached (readCache win prefix)))
+        (when cached
+          (funcall receiveIndex (get cached :index))
+          (put (js-call doc :getElementById "denote-cache-status") :textContent
+               (if (> (- (js-call globalThis.Date :now) (get cached :saved)) 300000)
+                   "Stale metadata cache · refreshing" "Cached metadata · refreshing"))))
       (put state :ready (funcall refresh))
       (let ((id (js-call root :getAttribute "data-note-id"))) (when (and id (> (js-length id) 0)) (funcall openNote id (get (get win :location) :hash) false)))
       state))

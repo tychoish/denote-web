@@ -5,7 +5,8 @@
     "filter.eli",
     "tree.eli",
     "table.eli",
-    "reader.eli"
+    "reader.eli",
+    "ux.eli"
   ],
   "outDir": "assets/raw",
   "portableEntries": [],
