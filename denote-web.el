@@ -81,5 +81,30 @@
   (denote-web-start)
   (webx-apps-open 'denote))
 
+(declare-function webx-build-frontend "webx-build" (&optional directory))
+(declare-function webx-check-frontend "webx-build" (&optional directory))
+(declare-function webx-test-frontend "webx-build" (&optional directory))
+
+;;;###autoload
+(defun denote-web-build-frontend ()
+  "Compile and bundle Denote frontend assets using `webx-build'."
+  (interactive)
+  (require 'webx-build)
+  (webx-build-frontend denote-web--directory))
+
+;;;###autoload
+(defun denote-web-check-frontend ()
+  "Check Denote Eliscript frontend modules using `webx-build'."
+  (interactive)
+  (require 'webx-build)
+  (webx-check-frontend denote-web--directory))
+
+;;;###autoload
+(defun denote-web-test-frontend ()
+  "Build and test Denote frontend modules using `webx-build'."
+  (interactive)
+  (require 'webx-build)
+  (webx-test-frontend denote-web--directory))
+
 (provide 'denote-web)
 ;;; denote-web.el ends here
