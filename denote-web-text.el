@@ -33,61 +33,196 @@
                 '(hr nil) `(h1 nil ,title))
           children)))
 
-(defun denote-web-text--pagination (prefix query page more)
-  "Build optional pagination for PREFIX, QUERY and PAGE.
-MORE indicates that a following page exists."
+(defun denote-web-text--tag-link (prefix tag)
+  "Build a link to the tag listing for TAG under PREFIX."
+  `(a ((href . ,(concat prefix "/tags/" (url-hexify-string tag)))) ,tag))
+
+(defun denote-web-text--seq-link (prefix seq)
+  "Build a link to browse sequence prefix SEQ under PREFIX."
+  `(a ((href . ,(concat prefix "/browse?prefix=" (url-hexify-string seq)))) ,seq))
+
+(defun denote-web-text--interleave (separator items)
+  "Return a list with SEPARATOR placed between consecutive ITEMS."
+  (when items
+    (cons (car items)
+          (seq-mapcat (lambda (item) (list separator item)) (cdr items)))))
+
+(defun denote-web-text--note-meta (note prefix)
+  "Build a metadata paragraph with linked sequence and tags for NOTE under PREFIX."
+  (let* ((seq (plist-get note :sequence))
+         (has-seq (and (stringp seq) (not (string-empty-p seq))))
+         (tags (plist-get note :tags))
+         (parts (delq nil
+                      (list (when has-seq
+                              (cons "seq: " (list (denote-web-text--seq-link prefix seq))))
+                            (when tags
+                              (cons "tags: "
+                                    (denote-web-text--interleave
+                                     ", "
+                                     (seq-map (lambda (tag) (denote-web-text--tag-link prefix tag))
+                                              tags))))))))
+    (when parts
+      `(p nil ,@(denote-web-text--interleave
+                 " · "
+                 (seq-map (lambda (part) (cons 'span (cons nil part))) parts))))))
+
+(defun denote-web-text--results (notes prefix &optional empty-message)
+  "Build a linked result list for NOTES under PREFIX.
+Render EMPTY-MESSAGE when NOTES is empty."
+  (if (seq-empty-p notes)
+      `(p ((class . "webx-empty") (role . "status"))
+          ,(or empty-message "No matching notes."))
+    `(ul ((class . "webx-results"))
+         ,@(seq-map
+            (lambda (note)
+              (let ((meta (denote-web-text--note-meta note prefix)))
+                `(li nil
+                     (a ((href . ,(concat prefix "/read/"
+                                          (url-hexify-string (plist-get note :id)))))
+                        ,(plist-get note :title))
+                     ,@(when meta (list meta)))))
+            notes))))
+
+(defun denote-web-text--query-string (params)
+  "Encode non-nil alist PARAMS as a URL query string."
+  (mapconcat (lambda (pair)
+               (concat (url-hexify-string (car pair))
+                       "="
+                       (url-hexify-string (cdr pair))))
+             params "&"))
+
+(defun denote-web-text--pagination (base-path query page more &optional tag seq-prefix)
+  "Build optional pagination for BASE-PATH, QUERY and PAGE.
+MORE indicates that a following page exists.
+Optional TAG and SEQ-PREFIX preserve active filters."
   (let ((pages (delq nil (list (when (> page 1) (cons (1- page) "Previous"))
                                (when more (cons (1+ page) "Next"))))))
     (when pages
       `(nav ((aria-label . "Result pages"))
             ,@(mapcar (lambda (entry)
-                        `(a ((href . ,(format "%s/browse?q=%s&page=%d"
-                                              prefix (url-hexify-string query)
-                                              (car entry))))
-                            ,(cdr entry)))
+                        (let ((params (delq nil
+                                            (list (cons "q" query)
+                                                  (when tag (cons "tag" tag))
+                                                  (when seq-prefix (cons "prefix" seq-prefix))
+                                                  (cons "page" (number-to-string (car entry)))))))
+                          `(a ((href . ,(concat base-path "?"
+                                                (denote-web-text--query-string params))))
+                              ,(cdr entry))))
                       pages)))))
 
-(defun denote-web-text-browse (request)
-  "Render a bounded, searchable note list for REQUEST."
+(defun denote-web-text--search-form (action query &optional tag seq-prefix)
+  "Build a search form targeting ACTION with QUERY.
+Preserve optional hidden TAG and SEQ-PREFIX filters."
+  `(form ((action . ,action) (method . "get") (role . "search"))
+         ,@(when tag `((input ((type . "hidden") (name . "tag") (value . ,tag)))))
+         ,@(when seq-prefix `((input ((type . "hidden") (name . "prefix") (value . ,seq-prefix)))))
+         (label ((for . "webx-search")) "Search")
+         (input ((id . "webx-search") (type . "search") (name . "q")
+                 (value . ,query)))
+         (button ((type . "submit")) "Search")))
+
+(defun denote-web-text--filter-notes (query tag seq-prefix)
+  "Return sorted indexed notes matching QUERY, TAG, and SEQ-PREFIX."
+  (let ((needle (downcase (or query ""))))
+    (seq-sort-by
+     (lambda (note) (concat (or (plist-get note :title) "")
+                            "\0" (plist-get note :id)))
+     #'string-lessp
+     (seq-filter
+      (lambda (note)
+        (and (or (null tag) (member tag (plist-get note :tags)))
+             (or (null seq-prefix)
+                 (denote-web-index-prefix-p seq-prefix (plist-get note :sequence)))
+             (or (string-empty-p needle)
+                 (string-search
+                  needle
+                  (downcase (concat (or (plist-get note :title) "") " "
+                                    (or (plist-get note :sequence) "") " "
+                                    (mapconcat #'identity
+                                               (plist-get note :tags) " ")))))))
+      (map-values denote-web-index--ids)))))
+
+(defun denote-web-text--render-list (request &optional route-tag)
+  "Render a bounded, filterable note list for REQUEST.
+When ROUTE-TAG is non-nil, render as the `/tags/:tag' listing page."
   (let* ((prefix (webx-request-prefix request))
          (query (or (webx-request-query-param request "q") ""))
+         (tag-param (or route-tag (webx-request-query-param request "tag")))
+         (tag (when (and (stringp tag-param) (not (string-empty-p tag-param))) tag-param))
+         (seq-param (webx-request-query-param request "prefix"))
+         (seq-prefix (when (and (stringp seq-param) (not (string-empty-p seq-param))) seq-param))
          (page-text (or (webx-request-query-param request "page") "1")))
     (unless (string-match-p "\\`[1-9][0-9]*\\'" page-text)
       (user-error "Page must be a positive integer"))
     (let* ((page (string-to-number page-text))
-           (notes (seq-sort-by
-                   (lambda (note) (concat (or (plist-get note :title) "")
-                                          "\0" (plist-get note :id)))
-                   #'string-lessp
-                   (seq-filter
-                    (lambda (note)
-                      (string-search
-                       (downcase query)
-                       (downcase (concat (plist-get note :title) " "
-                                         (mapconcat #'identity
-                                                    (plist-get note :tags) " ")))))
-                    (map-values denote-web-index--ids))))
+           (notes (denote-web-text--filter-notes query tag seq-prefix))
            (count (length notes))
            (start (min count (* (1- page) 100)))
            (end (min count (+ start 100)))
-           (items (seq-map
-                   (lambda (note)
-                     (list :title (plist-get note :title)
-                           :href (concat prefix "/read/"
-                                         (url-hexify-string (plist-get note :id)))
-                           :description (when (plist-get note :tags)
-                                          (mapconcat #'identity
-                                                     (plist-get note :tags) ", "))))
-                   (seq-subseq notes start end))))
+           (slice (seq-subseq notes start end))
+           (base-path (if route-tag
+                          (concat prefix "/tags/" (url-hexify-string route-tag))
+                        (concat prefix "/browse")))
+           (title (cond
+                   ((and tag seq-prefix) (format "Tag: %s · Sequence: %s" tag seq-prefix))
+                   (tag (concat "Tag: " tag))
+                   (seq-prefix (concat "Sequence: " seq-prefix))
+                   (t "Denote notes")))
+           (empty-message (cond
+                           (tag (format "No notes tagged \"%s\"." tag))
+                           (seq-prefix (format "No notes under sequence \"%s\"." seq-prefix))
+                           (t "No matching notes."))))
       (webx-html
        (denote-web-text--page
-        "Denote notes" prefix
+        title prefix
         (delq nil
-                    (list
-                     (webx-dom-search (concat prefix "/browse") :query query)
-                     `(p nil ,(format "%d notes; page %d" count page))
-                     (webx-dom-results items)
-                     (denote-web-text--pagination prefix query page (< end count)))))))))
+              (list
+               (when (or route-tag tag seq-prefix)
+                 `(p nil (a ((href . ,(concat prefix "/browse"))) "All notes")
+                     " | " (a ((href . ,(concat prefix "/tags"))) "All tags")))
+               (denote-web-text--search-form
+                base-path query (unless route-tag tag) seq-prefix)
+               `(p nil ,(format "%d notes; page %d" count page))
+               (denote-web-text--results slice prefix empty-message)
+               (denote-web-text--pagination
+                base-path query page (< end count) (unless route-tag tag) seq-prefix))))))))
+
+(defun denote-web-text-browse (request)
+  "Render a bounded, searchable note list for REQUEST."
+  (denote-web-text--render-list request))
+
+(defun denote-web-text-tag (request)
+  "Render a note listing filtered by the `:tag' route parameter in REQUEST."
+  (let ((tag (webx-request-param request "tag")))
+    (if (or (null tag) (string-empty-p tag))
+        (webx-error 400 "Missing tag")
+      (denote-web-text--render-list request tag))))
+
+(defun denote-web-text-tags (request)
+  "Render a plain index of all tags and their note counts for REQUEST."
+  (let ((prefix (webx-request-prefix request))
+        (counts (make-hash-table :test #'equal)))
+    (seq-do (lambda (note)
+              (seq-do (lambda (tag)
+                        (setf (map-elt counts tag)
+                              (1+ (or (map-elt counts tag) 0))))
+                      (delete-dups (copy-sequence (plist-get note :tags)))))
+            (map-values denote-web-index--ids))
+    (let ((tags (sort (map-keys counts) #'string-lessp)))
+      (webx-html
+       (denote-web-text--page
+        "Tags" prefix
+        (list
+         `(p nil (a ((href . ,(concat prefix "/browse"))) "All notes"))
+         (if (null tags)
+             `(p ((class . "webx-empty") (role . "status")) "No tags found.")
+           `(ul ((class . "webx-results"))
+                ,@(seq-map
+                   (lambda (tag)
+                     `(li nil
+                          ,(denote-web-text--tag-link prefix tag)
+                          ,(format " (%d)" (map-elt counts tag))))
+                   tags)))))))))
 
 (defun denote-web-text-note (request)
   "Render the note identified by REQUEST as a standalone reading page."
@@ -98,6 +233,7 @@ MORE indicates that a following page exists."
         (webx-error 404 "Unknown note")
       (let* ((html (denote-web-render-note id prefix))
              (frontmatter (denote-web-render-frontmatter id))
+             (meta (denote-web-text--note-meta note prefix))
              (document (with-temp-buffer
                          (insert html)
                          (libxml-parse-html-region (point-min) (point-max))))
@@ -112,6 +248,7 @@ MORE indicates that a following page exists."
          (denote-web-text--page
           (plist-get note :title) prefix
           (append (list `(p nil (a ((href . ,(concat prefix "/browse"))) "All notes")))
+                  (when meta (list meta))
                   (when frontmatter
                     (list (webx-dom-disclosure
                            (concat "Front matter · " (upcase (plist-get frontmatter :format)))

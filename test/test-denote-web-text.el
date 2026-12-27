@@ -34,15 +34,77 @@
 
 (ert-deftest denote-web-text-note-links ()
   (cl-letf (((symbol-function 'denote-web-index-get)
-             (lambda (_id) '(:title "A note")))
+             (lambda (_id) '(:title "A note" :sequence "7a" :tags ("emacs" "org"))))
             ((symbol-function 'denote-web-render-note)
-             (lambda (_id _prefix) "<p>Readable <a href=\"/notes/n/other#part\">Other</a></p>")))
+             (lambda (_id _prefix) "<p>Readable <a href=\"/notes/n/other#part\">Other</a></p>"))
+            ((symbol-function 'denote-web-render-frontmatter)
+             (lambda (_id) nil)))
     (let ((html (webx-response-body
                  (denote-web-text-note
                   (webx-request-create :prefix "/notes" :params '(("id" . "one")))))))
       (should (string-search "Readable" html))
       (should (string-search "/notes/read/other#part" html))
+      (should (string-search "/notes/tags/emacs" html))
+      (should (string-search "/notes/tags/org" html))
+      (should (string-search "/notes/browse?prefix=7a" html))
       (should-not (string-search "<script" html)))))
+
+(ert-deftest denote-web-text-tag-and-prefix-filtering ()
+  (let ((denote-web-index--ids (make-hash-table :test #'equal)))
+    (setf (map-elt denote-web-index--ids "001")
+          '(:id "001" :title "Alpha" :sequence "7a" :tags ("work" "emacs")))
+    (setf (map-elt denote-web-index--ids "002")
+          '(:id "002" :title "Beta" :sequence "7a1" :tags ("personal")))
+    (setf (map-elt denote-web-index--ids "003")
+          '(:id "003" :title "Gamma" :sequence "7a10" :tags ("work")))
+    ;; /browse?tag=work
+    (let ((html (webx-response-body
+                 (denote-web-text-browse
+                  (webx-request-create :prefix "/notes"
+                                       :query '(("tag" . "work")))))))
+      (should (string-search "Alpha" html))
+      (should (string-search "Gamma" html))
+      (should-not (string-search "Beta" html))
+      (should (string-search "/notes/tags/work" html))
+      (should (string-search "/notes/tags/emacs" html))
+      (should (string-search "/notes/browse?prefix=7a" html)))
+    ;; /browse?prefix=7a1 must match component prefix 7a1, not 7a10
+    (let ((html (webx-response-body
+                 (denote-web-text-browse
+                  (webx-request-create :prefix "/notes"
+                                       :query '(("prefix" . "7a1")))))))
+      (should (string-search "Beta" html))
+      (should-not (string-search "Alpha" html))
+      (should-not (string-search "Gamma" html)))
+    ;; /tags/:tag route
+    (let ((html (webx-response-body
+                 (denote-web-text-test--dispatch-tag "emacs"))))
+      (should (string-search "Tag: emacs" html))
+      (should (string-search "Alpha" html))
+      (should-not (string-search "Beta" html))
+      (should (string-search "/notes/browse" html)))
+    ;; Empty tag listing
+    (let ((html (webx-response-body
+                 (denote-web-text-tag
+                  (webx-request-create :prefix "/notes"
+                                       :params '(("tag" . "nonexistent")))))))
+      (should (string-search "Tag: nonexistent" html))
+      (should (string-search "No notes tagged" html))
+      (should (string-search "/notes/browse" html)))
+    ;; /tags index page
+    (let ((html (webx-response-body
+                 (denote-web-text-tags
+                  (webx-request-create :prefix "/notes")))))
+      (should (string-search "/notes/tags/work" html))
+      (should (string-search "/notes/tags/emacs" html))
+      (should (string-search "(2)" html)))))
+
+(defun denote-web-text-test--dispatch-tag (tag)
+  "Dispatch GET /tags/TAG through `denote-web-routes'."
+  (webx-dispatch (denote-web-routes)
+                 (webx-request-create :method 'GET
+                                      :path (concat "/tags/" tag)
+                                      :prefix "/notes")))
 
 (provide 'test-denote-web-text)
 ;;; test-denote-web-text.el ends here

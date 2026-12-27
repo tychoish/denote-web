@@ -250,6 +250,8 @@
         (webx-route 'GET "/api/repo/status" #'denote-web-sync-status)
         (webx-route 'POST "/api/repo/sync" #'denote-web-sync-trigger)
         (webx-route 'GET "/browse" #'denote-web-text-browse)
+        (webx-route 'GET "/tags" #'denote-web-text-tags)
+        (webx-route 'GET "/tags/:tag" #'denote-web-text-tag)
         (webx-route 'GET "/read/:id" #'denote-web-text-note)
         (webx-route 'GET "/api/notes" #'denote-web-routes-index)
         (webx-route 'GET "/" #'denote-web-routes-shell)
