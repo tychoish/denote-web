@@ -159,3 +159,14 @@ test('nested semantic workspace closure remains scoped to its owner',async({page
  await page.locator('#inner-toggle-navigation').click();await expect(page.locator('#inner-navigation')).not.toBeVisible();
  await page.locator('#outer-toggle-navigation').click();await expect(page.locator('#outer-navigation')).toBeVisible();await expect(page.locator('#inner-navigation')).not.toBeVisible();
 });
+
+
+test('native Markdown works in enhanced and plain readers across note formats',async({page,browser})=>{
+ const fixture=await page.request.post(base+'/component-markdown');expect(fixture.ok()).toBe(true);
+ const yaml=await page.request.get(base+'/api/notes/20261226T110000');const data=await yaml.json();expect(data.note.title).toBe('Native YAML note');expect(data.frontmatter.format).toBe('yaml');expect(data.frontmatter.source).toContain('custom: metadata-value');
+ await page.goto(base+'/n/20261226T110000');await expect(page.locator('#denote-reader h1.denote-reader-heading')).toHaveText('Native YAML note');await expect(page.locator('.denote-prose strong')).toHaveText('Native bold');await expect(page.locator('.denote-metadata')).toContainText('custom: metadata-value');expect(await page.locator('.denote-prose').innerText()).not.toContain('custom: metadata-value');await expect(page.locator('.denote-prose ul li')).toHaveCount(2);
+ await page.getByRole('link',{name:'Org anchor',exact:true}).click();await expect(page.locator('#anchor')).toBeVisible();
+ await page.goto(base+'/n/20261226T110001');await expect(page.locator('.denote-prose blockquote')).toContainText('Native quotation');await expect(page.locator('.denote-prose pre code')).toContainText('(message "not executed")');await expect(page.locator('.denote-metadata')).toContainText('title = "Native TOML note"');await page.getByRole('link',{name:'YAML heading',exact:true}).click();await expect(page.locator('#markdown-heading')).toBeVisible();
+ const context=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:844}});
+ try{const plain=await context.newPage();await plain.goto(base+'/read/20261226T110000');await expect(plain.locator('strong')).toHaveText('Native bold');await expect(plain.locator('details pre')).toContainText('custom: metadata-value');await expect(plain.locator('a[href^="javascript:"]')).toHaveCount(0);await plain.getByRole('link',{name:'Org anchor',exact:true}).click();await expect(plain).toHaveURL(/read\/20261226T100000#anchor$/);await expect(plain.locator('#anchor')).toBeVisible();}finally{await context.close();}
+});

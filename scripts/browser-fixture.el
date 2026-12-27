@@ -9,7 +9,7 @@
 (package-initialize)
 (seq-do (lambda (directory)
           (when (file-directory-p directory) (add-to-list 'load-path directory)))
-        (list (expand-file-name "~/src/webx.el") (expand-file-name "~/src/magit-dash")))
+        (list (expand-file-name "~/src/commonmark-gfm.el") (expand-file-name "~/src/webx.el") (expand-file-name "~/src/magit-dash")))
 (add-to-list 'load-path default-directory)
 (require 'denote-web)
 (require 'webx-view)
@@ -31,7 +31,17 @@
    ("20261226T100004--unsequenced__work.org" . "#+title: Unsequenced\nUnsequenced body\n")))
 (webx-apps-start :host "127.0.0.1" :port (string-to-number (or (getenv "DENOTE_WEB_TEST_PORT") "0")) :mode 'local-only)
 (denote-web-start)
+(defun denote-web-browser-markdown-fixture (_request)
+  "Create Markdown fixtures only in the owned browser-test directory."
+  (with-temp-file (expand-file-name "20261226T110000==9m--yaml__markdown.md" denote-directory)
+    (insert "---\ntitle: \"Native YAML note\"\ntags: [markdown]\nidentifier: \"20261226T110000\"\ncustom: metadata-value\n---\n\n# Markdown heading\n\n**Native bold** and `inline code`.\n\n- First item\n- Second item\n\n[Org anchor](denote:20261226T100000::#anchor)\n\n[Unsafe](javascript:alert(1))\n"))
+  (with-temp-file (expand-file-name "20261226T110001==9m1--toml__markdown.md" denote-directory)
+    (insert "+++\ntitle = \"Native TOML note\"\ntags = [\"markdown\"]\nidentifier = \"20261226T110001\"\n+++\n\n# TOML heading\n\n> Native quotation\n\n```elisp\n(message \"not executed\")\n```\n\n[YAML heading](denote:20261226T110000#markdown-heading)\n"))
+  (denote-web-index-build)
+  (webx-json '(:created t)))
 (let ((app (webx-apps-get 'denote)))
+  (push (webx-route 'POST "/component-markdown" #'denote-web-browser-markdown-fixture)
+        (webx-app-routes app))
   (push (webx-route
          'GET "/component-workspaces"
          (lambda (_request)

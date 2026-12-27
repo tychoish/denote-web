@@ -73,6 +73,7 @@
                                                    (denote-web-render-backlinks id)))
                          :breadcrumbs (vconcat (seq-map #'denote-web-routes--public-note
                                                       (denote-web-render-breadcrumbs id)))
+                         :frontmatter (denote-web-render-frontmatter id)
                          :html (denote-web-render-note id (webx-request-prefix request))))
       (webx-error 404 "Unknown note"))))
 

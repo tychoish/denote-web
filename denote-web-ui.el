@@ -72,7 +72,7 @@
      (font-family . "ui-monospace,monospace") (font-size . "12px") (line-height . "1.6"))
     (".denote-metadata dt" (color . "var(--denote-muted)"))
     (".denote-metadata dt:after" (content . "':'"))
-    (".denote-metadata dd" (margin . "0 0 7px") (overflow-wrap . "anywhere"))
+    (".denote-metadata dd" (white-space . "pre-wrap") (margin . "0 0 7px") (overflow-wrap . "anywhere"))
     (".denote-prose" (font-family . "Georgia,'Times New Roman',serif") (font-size . "19px") (line-height . "1.85"))
     (".denote-prose p" (margin . "0 0 22px"))
     (".denote-prose h2" (font-size . "27px") (line-height . "1.3") (margin . "32px 0 15px"))
@@ -102,7 +102,7 @@
      (".denote-metadata" (float . "none") (width . "auto") (margin . "0 0 25px"))
      (".denote-metadata dl" (grid-template-columns . "max-content minmax(0,1fr)")
       (gap . "9px 14px"))
-     (".denote-metadata dd" (margin . "0")))
+     (".denote-metadata dd" (white-space . "pre-wrap") (margin . "0")))
     ("@media(max-width:1000px)" (".denote-layout" (grid-template-columns . "210px 280px minmax(0,1fr)"))
      ("#denote-reader" (padding . "0 24px 40px")))
     ("@media(max-width:767px),(hover:none) and (pointer:coarse)"

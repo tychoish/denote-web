@@ -166,3 +166,29 @@ Eliscript modules. They load from =/_webx/assets/= at boot. Denote retains note
 identity, filter syntax, index validation, Org property extraction and HTML
 sanitization. Metadata refresh does not close mobile navigation or steal focus;
 only an explicit note selection does so.
+
+* Markdown notes
+:PROPERTIES:
+:CUSTOM_ID: markdown-notes
+:END:
+
+Denote Markdown notes (=.md=) use the native Emacs Lisp =commonmark-gfm=
+renderer, available from the ELPAish mirror. No external converter,
+Node or browser JavaScript is needed for Markdown conversion. Headings, emphasis, nested lists,
+quotes, fenced code, images, inline/reference links and autolinks use
+CommonMark syntax, with GFM tables, task lists and strikethrough.
+Raw HTML is escaped and unsafe URI schemes are disabled.
+
+YAML (=---=) and TOML (=+++=) front matter appears separately in the
+reader's metadata area and the plain/manual reader. It is preserved as
+text in its original syntax, including custom/nested fields. Titles come
+from Denote's front-matter reader. Denote links keep note IDs, explicit
+descriptions, backlinks and cross-format heading fragments; ordinary
+Markdown heading fragments remain usable. Rendering never executes code
+blocks or alters the source note. An unexpected export failure displays
+escaped source and logs a diagnostic.
+
+The [[https://github.com/kn66/commonmark-gfm.el][commonmark-gfm upstream]] is an explicit package dependency; the
+ELPAish recipe mirrors it without private vendored copies. Diagram
+scripts, external rendering commands and automatic styles are disabled.
+Denote Web owns URL checks, note routing and page styling.

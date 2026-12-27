@@ -94,6 +94,7 @@ MORE indicates that a following page exists."
     (if (not note)
         (webx-error 404 "Unknown note")
       (let* ((html (denote-web-render-note id prefix))
+             (frontmatter (denote-web-render-frontmatter id))
              (document (with-temp-buffer
                          (insert html)
                          (libxml-parse-html-region (point-min) (point-max))))
@@ -107,8 +108,12 @@ MORE indicates that a following page exists."
         (webx-html
          (denote-web-text--page
           (plist-get note :title) prefix
-          (cons `(p nil (a ((href . ,(concat prefix "/browse"))) "All notes"))
-                      (dom-children body))))))))
+          (append (list `(p nil (a ((href . ,(concat prefix "/browse"))) "All notes")))
+                  (when frontmatter
+                    (list (webx-dom-disclosure
+                           (concat "Front matter · " (upcase (plist-get frontmatter :format)))
+                           `(pre nil ,(plist-get frontmatter :source)) :open t)))
+                  (dom-children body))))))))
 
 (provide 'denote-web-text)
 ;;; denote-web-text.el ends here

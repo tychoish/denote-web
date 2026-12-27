@@ -20,7 +20,7 @@
                           (js-call event :preventDefault) (funcall openNote (get note :id) "" t)))) link))
   (defun metadataValue (value)
     (if (and value (> (js-length value) 0)) value "—"))
-  (defun metadataFields (note body)
+  (defun metadataFields (note body frontmatter)
     (let ((pairs (js-array (js-array "identifier" (get note :id))
                           (js-array "sequence" (metadataValue (get note :sequence)))
                           (js-array "tags" (str "[" (js-call (get note :tags) :join ", ") "]"))
@@ -34,6 +34,8 @@
                 (lambda (match) (js-call pairs :push (js-array (js-call (aref match 1) :toLowerCase)
                                                         (metadataValue (js-call (aref match 2) :trim))))))
               (js-call paragraph :remove)))))
+      (when frontmatter
+        (js-call pairs :push (js-array (str "front matter · " (get frontmatter :format)) (get frontmatter :source))))
       pairs))
   (defun safeURL (value base)
     (try (js-call (js-array "http:" "https:" "mailto:" "tel:") :includes
@@ -91,7 +93,7 @@
       (js-call backlinks :append (element doc "h3" "Linked references"))
       (js-call (get data :backlinks) :forEach (lambda (linked) (js-call backlinks :append (noteLink doc linked prefix openNote))))
       (let ((heading (element doc "h1" (get note :title))) (sequence (element doc "span" (if (and (get note :sequence) (> (js-length (get note :sequence)) 0)) (get note :sequence) "Unsequenced")))
-            (metadata (js-call presentation :renderMetadata doc (metadataFields note body)
+            (metadata (js-call presentation :renderMetadata doc (metadataFields note body (get data :frontmatter))
                                (js-object :summary "Note metadata" :className "denote-metadata" :open t))))
         (js-call heading :setAttribute "class" "denote-reader-heading")
         (js-call heading :setAttribute "tabindex" "-1")
