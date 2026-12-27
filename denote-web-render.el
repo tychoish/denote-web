@@ -6,6 +6,7 @@
 (require 'org)
 (require 'ox-html)
 (require 'url-util)
+(require 'denote-web-markdown)
 
 (defvar denote-web-render--cache (make-hash-table :test #'equal)
   "HTML cached by ID, path, mtime, size, and mount prefix.")
@@ -53,16 +54,22 @@
     (condition-case err
         (cond
          ((equal "org" (file-name-extension path)) (denote-web-render--org prefix))
-         ((and (member (file-name-extension path) '("md" "markdown"))
-               (executable-find "pandoc"))
-          (unless (zerop (call-process-region (point-min) (point-max) "pandoc" t t nil
-                                             "--from=markdown" "--to=html"))
-            (error "Markdown export failed"))
-          (buffer-string))
+         ((member (downcase (or (file-name-extension path) "")) '("md" "markdown"))
+          (denote-web-markdown-render prefix))
          (t (concat "<pre>" (org-html-encode-plain-text original) "</pre>")))
       (error
        (message "Denote web export fallback: %s" (error-message-string err))
        (concat "<pre>" (org-html-encode-plain-text original) "</pre>")))))
+
+(defun denote-web-render-frontmatter (id)
+  "Return Markdown front matter for indexed ID, or nil for other notes."
+  (when-let* ((note (denote-web-index-get id))
+              (path (plist-get note :path))
+              (markdown (member (downcase (or (file-name-extension path) "")) '("md" "markdown"))))
+    (with-temp-buffer
+      (insert-file-contents path)
+      (when-let* ((metadata (denote-web-render--markdown-frontmatter)))
+        (list :format (plist-get metadata :format) :source (plist-get metadata :source))))))
 
 (defun denote-web-render-invalidate-cache (&rest _metadata)
   "Invalidate dependent rendered links after an index change."

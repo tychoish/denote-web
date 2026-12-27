@@ -2,7 +2,7 @@
 
 ;; Author: sam kleinman <sam@tychoish.com>
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "29.1") (denote "4.1.0") (denote-sequence "0.3.0") (webx "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (denote "4.1.0") (denote-sequence "0.3.0") (webx "0.1.0") (commonmark-gfm "0.1.0"))
 ;; Keywords: hypermedia, outlines
 ;; URL: https://github.com/tychoish/denote-web
 ;; SPDX-License-Identifier: GPL-3.0-or-later

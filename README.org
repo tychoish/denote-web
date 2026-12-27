@@ -40,7 +40,7 @@ The Unsequenced checkbox controls notes without signatures.
 On phone viewports, bottom tabs switch Tree, Table, Reader and Search.
 Controls use 44px touch targets and inputs use a 16px font.
 
-Org export disables Babel execution. Markdown uses pandoc when installed;
+Org export disables Babel execution. Markdown uses native =commonmark-gfm=;
 text notes and unavailable/failed exports use escaped preformatted text.
 
 * Optional writes and synchronization

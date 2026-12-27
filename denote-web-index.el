@@ -8,6 +8,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'org-element)
+(require 'denote-web-markdown)
 
 (defvar denote-web-index--ids (make-hash-table :test #'equal)
   "Notes keyed by identifier.")
@@ -27,19 +28,22 @@
   "Read Denote link targets from note PATH."
   (with-temp-buffer
     (insert-file-contents path)
-    (if (equal (file-name-extension path) "org")
-        (progn
-          (delay-mode-hooks (org-mode))
-          (delq nil
-                (org-element-map (org-element-parse-buffer) 'link
-                  (lambda (link)
-                    (when (equal (org-element-property :type link) "denote")
-                      (car (split-string (org-element-property :path link) "::")))))))
+    (cond
+     ((member (downcase (or (file-name-extension path) "")) '("md" "markdown"))
+      (denote-web-markdown-links))
+     ((equal (file-name-extension path) "org")
+      (delay-mode-hooks (org-mode))
+      (delq nil
+            (org-element-map (org-element-parse-buffer) 'link
+              (lambda (link)
+                (when (equal (org-element-property :type link) "denote")
+                  (car (split-string (org-element-property :path link) "::")))))))
+     (t
       (let ((targets nil))
         (goto-char (point-min))
         (while (re-search-forward "denote:\\([0-9]\\{8\\}T[0-9]\\{6\\}\\)" nil t)
           (push (match-string 1) targets))
-        (delete-dups targets)))))
+        (delete-dups targets))))))
 
 (defun denote-web-index--title (path)
   "Return PATH's front-matter title, falling back to its filename title."
