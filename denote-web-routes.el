@@ -196,7 +196,6 @@
                                              `(button ((type . "button") (data-webx-tab . ,tab)) ,(capitalize tab)))
                                            '("tree" "table" "reader" "search")))
                            (section ((id . "denote-tree") (data-webx-panel . "tree") (aria-label . "Note hierarchy")) " ")
-                           (section ((id . "denote-table") (data-webx-panel . "table") (aria-label . "Note table")) " ")
                            (section ((id . "denote-search") (data-webx-panel . "search"))
                                     (form ((id . "denote-content-search"))
                                           (label ((for . "denote-content-query")) "Search note contents")
@@ -208,6 +207,7 @@
                           (aria-label . "Resize notes sidebar")
                           (aria-valuemin . "220") (aria-valuemax . "600")
                           (aria-valuenow . "340") (tabindex . "0")) "")
+                    (section ((id . "denote-table") (data-webx-panel . "table") (aria-label . "Note table")) " ")
                     (article ((id . "denote-reader") (data-webx-panel . "reader"))
                              (p nil "Choose a note or use Find a note to search.")))
                ,(webx-command-menu

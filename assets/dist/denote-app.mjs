@@ -1975,36 +1975,117 @@ function sortNotes(notes, column, descending) {
   }
 }
 function renderTable(doc, panel, notes, prefix, openNote, state, render) {
-  panel["replaceChildren"]();
   {
-    let controls = element(doc, "fieldset", null);
+    let filterInput = doc["getElementById"]("denote-filter");
+    let toolbar = element(doc, "div", null);
+    let searchWrap = element(doc, "div", null);
+    let backBtn = element(doc, "button", "← Tree");
+    let search = element(doc, "input", null);
+    let count = element(doc, "span", String((notes ?? []).length) + String(" notes"));
+    let controls = element(doc, "div", null);
+    let controlsLabel = element(doc, "span", "Columns:");
+    let scroller = element(doc, "div", null);
     let table = element(doc, "table", null);
     let head = element(doc, "thead", null);
     let row = element(doc, "tr", null);
     let body = element(doc, "tbody", null);
-    controls["append"](element(doc, "legend", "Columns"));
-    ["sequence", "title", "tags", "id", "filename", "directory", "modified"]["forEach"]((column) => {
-      {
-        let label = element(doc, "label", column);
-        let check = element(doc, "input", null);
-        check["type"] = "checkbox";
-        check["checked"] = state["columns"]["includes"](column);
-        check["addEventListener"]("change", () => {
-          state["columns"] = __eliscript_truthy9(check["checked"]) ? state["columns"]["concat"]([column]) : state["columns"]["filter"]((name) => {
-            return !(name === column);
-          });
-          return render();
-        });
-        label["prepend"](check);
-        return controls["append"](label);
+    panel["replaceChildren"]();
+    toolbar["setAttribute"]("class", "denote-table-toolbar");
+    searchWrap["setAttribute"]("class", "denote-table-search");
+    search["type"] = "search";
+    search["placeholder"] = "Filter table (+tag, -tag, seq:7a, title)…";
+    search["setAttribute"]("aria-label", "Filter table notes");
+    if (__eliscript_truthy9(filterInput)) {
+      search["value"] = filterInput["value"];
+    }
+    search["addEventListener"]("input", (event) => {
+      if (__eliscript_truthy9(filterInput)) {
+        filterInput["value"] = event["target"]["value"];
+        {
+          let pos = event["target"]["selectionStart"];
+          render();
+          {
+            let next = panel["querySelector"](".denote-table-search input");
+            if (__eliscript_truthy9(next)) {
+              next["focus"]();
+              if (!(pos === null)) {
+                try {
+                  return next["setSelectionRange"](pos, pos);
+                } catch (_e) {
+                  return null;
+                }
+              } else {
+                return null;
+              }
+            } else {
+              return null;
+            }
+          }
+        }
+      } else {
+        return null;
       }
     });
+    backBtn["type"] = "button";
+    backBtn["setAttribute"]("class", "denote-table-back");
+    backBtn["setAttribute"]("title", "Return to tree and reader view");
+    backBtn["addEventListener"]("click", () => {
+      {
+        let treeTab = doc["querySelector"]('[data-webx-tab="tree"]');
+        if (__eliscript_truthy9(treeTab)) {
+          return treeTab["click"]();
+        } else {
+          return null;
+        }
+      }
+    });
+    count["setAttribute"]("class", "denote-table-count");
+    searchWrap["append"](backBtn, search, count);
+    controls["setAttribute"]("class", "denote-table-columns");
+    controls["setAttribute"]("role", "group");
+    controls["setAttribute"]("aria-label", "Toggle columns");
+    controlsLabel["setAttribute"]("class", "denote-table-columns-label");
+    controls["append"](controlsLabel);
+    ["sequence", "title", "tags", "id", "filename", "directory", "modified"]["forEach"]((column) => {
+      {
+        let active = state["columns"]["includes"](column);
+        let button = element(doc, "button", column);
+        button["type"] = "button";
+        button["setAttribute"]("class", "denote-col-toggle");
+        button["setAttribute"]("aria-pressed", __eliscript_truthy9(active) ? "true" : "false");
+        button["setAttribute"]("title", String(__eliscript_truthy9(active) ? "Hide " : "Show ") + String(column) + String(" column"));
+        button["addEventListener"]("click", () => {
+          {
+            let next = __eliscript_truthy9(active) ? state["columns"]["filter"]((name) => {
+              return !(name === column);
+            }) : state["columns"]["concat"]([column]);
+            if (numericRelation(">", (next ?? []).length, 0)) {
+              state["columns"] = next;
+              return render();
+            } else {
+              return null;
+            }
+          }
+        });
+        return controls["append"](button);
+      }
+    });
+    toolbar["append"](searchWrap, controls);
+    scroller["setAttribute"]("class", "denote-table-scroll");
+    table["setAttribute"]("class", "denote-data-table");
     state["columns"]["forEach"]((column) => {
       {
         let cell = element(doc, "th", null);
-        let button = element(doc, "button", column);
+        let sorted = column === state["sort"];
+        let arrow = __eliscript_truthy9(sorted) ? __eliscript_truthy9(state["descending"]) ? " ↓" : " ↑" : "";
+        let button = element(doc, "button", String(column) + String(arrow));
+        button["type"] = "button";
+        cell["setAttribute"]("class", String("denote-col-") + String(column));
+        if (__eliscript_truthy9(sorted)) {
+          cell["setAttribute"]("aria-sort", __eliscript_truthy9(state["descending"]) ? "descending" : "ascending");
+        }
         button["addEventListener"]("click", () => {
-          state["descending"] = column === state["sort"] && !__eliscript_truthy9(state["descending"]);
+          state["descending"] = ((__eliscript_value_1) => __eliscript_truthy9(__eliscript_value_1) ? !__eliscript_truthy9(state["descending"]) : __eliscript_value_1)(sorted);
           state["sort"] = column;
           return render();
         });
@@ -2019,10 +2100,17 @@ function renderTable(doc, panel, notes, prefix, openNote, state, render) {
         state["columns"]["forEach"]((column) => {
           {
             let td = element(doc, "td", null);
+            td["setAttribute"]("class", String("denote-col-") + String(column));
             if (column === "title") {
               td["append"](noteLink(doc, note, prefix, openNote));
             } else {
-              td["textContent"] = column === "tags" ? d(note["tags"], "join", ", ") : note[column];
+              {
+                let text = column === "tags" ? d(note["tags"], "join", ", ") : ((__eliscript_value_2) => __eliscript_truthy9(__eliscript_value_2) ? __eliscript_value_2 : "")(note[column]);
+                td["textContent"] = text;
+                if (numericRelation(">", (text ?? []).length, 0)) {
+                  td["setAttribute"]("title", text);
+                }
+              }
             }
             return tr["append"](td);
           }
@@ -2031,7 +2119,8 @@ function renderTable(doc, panel, notes, prefix, openNote, state, render) {
       }
     });
     table["append"](head, body);
-    return panel["append"](controls, table);
+    scroller["append"](table);
+    return panel["append"](toolbar, scroller);
   }
 }
 // assets/raw/ux.mjs
@@ -2646,5 +2735,5 @@ export {
   mount
 };
 
-//# debugId=83CB14D7577E823D64756E2164756E21
+//# debugId=034FD6F8D7F1D10764756E2164756E21
 //# sourceMappingURL=denote-app.mjs.map
