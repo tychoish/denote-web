@@ -92,6 +92,7 @@
       (let ((heading (element doc "h1" (get note :title))) (sequence (element doc "span" (if (and (get note :sequence) (> (js-length (get note :sequence)) 0)) (get note :sequence) "Unsequenced")))
             (metadata (metadataView doc note body)))
         (js-call heading :setAttribute "class" "denote-reader-heading")
+        (js-call heading :setAttribute "tabindex" "-1")
         (js-call sequence :setAttribute "class" "denote-sequence")
         (js-call panel :append crumbs sequence heading metadata body backlinks))))
   (export noteURL selectTab element noteLink modifiedClick metadataValue metadataView sanitiseBody renderReader))

@@ -6,6 +6,30 @@
 (require 'webx-dom)
 (require 'url-util)
 
+(defun denote-web-text--page (title prefix children)
+  "Build a plain manual-style page with TITLE, PREFIX and CHILDREN."
+  (webx-dom-page
+   :title title :include-base-css nil
+   :styles '(((body (font-family . "ui-monospace,monospace")
+                    (font-size . "16px") (line-height . "1.6")
+                    (background . "white") (color . "black")
+                    (max-width . "80ch") (margin . "1.5rem auto") (padding . "0 1rem"))
+              ("h1,h2,h3" (font-family . "inherit") (line-height . "1.3"))
+              (h1 (font-size . "1.25rem"))
+              (a (color . "#0000aa") (text-decoration . "underline"))
+              ("input,button" (font . "inherit") (max-width . "100%")
+                              (min-height . "2.75rem"))
+              ("pre,table" (max-width . "100%") (overflow-x . "auto"))
+              (img (max-width . "100%"))
+              (main (overflow-wrap . "anywhere"))))
+   :body (append
+          (list `(nav ((aria-label . "Manual navigation"))
+                      "File: Denote, Node: " ,title ", Up: "
+                      (a ((href . ,(concat prefix "/browse"))) "Index")
+                      " | " (a ((href . ,(concat prefix "/"))) "Application"))
+                '(hr nil) `(h1 nil ,title))
+          children)))
+
 (defun denote-web-text--pagination (prefix query page more)
   "Build optional pagination for PREFIX, QUERY and PAGE.
 MORE indicates that a following page exists."
@@ -53,11 +77,10 @@ MORE indicates that a following page exists."
                                                      (plist-get note :tags) ", "))))
                    (seq-subseq notes start end))))
       (webx-html
-       (webx-dom-page
-        :title "Denote notes" :header (webx-dom-header "Denote notes")
-        :body (delq nil
+       (denote-web-text--page
+        "Denote notes" prefix
+        (delq nil
                     (list
-                     `(p nil (a ((href . ,(concat prefix "/"))) "Enhanced interface"))
                      (webx-dom-search (concat prefix "/browse") :query query)
                      `(p nil ,(format "%d notes; page %d" count page))
                      (webx-dom-results items)
@@ -82,10 +105,9 @@ MORE indicates that a following page exists."
               (dom-set-attribute anchor 'href
                                  (concat prefix "/read/" (substring href (length base)))))))
         (webx-html
-         (webx-dom-page
-          :title (plist-get note :title)
-          :header (webx-dom-header (plist-get note :title))
-          :body (cons `(p nil (a ((href . ,(concat prefix "/browse"))) "All notes"))
+         (denote-web-text--page
+          (plist-get note :title) prefix
+          (cons `(p nil (a ((href . ,(concat prefix "/browse"))) "All notes"))
                       (dom-children body))))))))
 
 (provide 'denote-web-text)

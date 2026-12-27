@@ -5,14 +5,14 @@ import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 let proc, directory, ready, base;
 test.beforeAll(async()=>{
- directory=mkdtempSync(join(tmpdir(),'denote-web-browser-'));ready=join(tmpdir(),`denote-web-ready-${process.pid}`);
+ directory=mkdtempSync(join(tmpdir(),'denote-web-browser-'));ready=directory+'-ready';
  proc=spawn('emacs',['-Q','--batch','-l','scripts/browser-fixture.el'],{cwd:process.cwd(),env:{...process.env,DENOTE_WEB_TEST_DIRECTORY:directory,DENOTE_WEB_TEST_READY:ready},stdio:['ignore','ignore','pipe']});
  let log='';proc.stderr.on('data',s=>log+=s);
  for(let i=0;i<100&&!existsSync(ready);i++){if(proc.exitCode!==null)throw new Error(log);await new Promise(r=>setTimeout(r,100));}
  if(!existsSync(ready))throw new Error(log);
  base=`http://127.0.0.1:${readFileSync(ready,'utf8')}/denote`;
 });
-test.afterAll(async()=>{if(proc&&proc.exitCode===null){proc.kill('SIGTERM');await new Promise(r=>proc.once('exit',r));}if(directory)rmSync(directory,{recursive:true,force:true});if(ready)rmSync(ready,{force:true});});
+test.afterAll(async()=>{if(proc&&proc.exitCode===null&&proc.signalCode===null){const stopped=new Promise(r=>proc.once('exit',r));const timer=setTimeout(()=>proc.kill('SIGKILL'),2000);proc.kill('SIGTERM');await stopped;clearTimeout(timer);}if(directory)rmSync(directory,{recursive:true,force:true});if(ready)rmSync(ready,{force:true});});
 test('desktop tree, filtering, table, reader, history and live websocket',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/');await expect(page.locator('#denote-tree details')).toHaveCount(5);await expect(page.locator('details[data-webx-collapse-id="20261226T100004"] summary button')).toHaveCount(0);
@@ -38,10 +38,10 @@ test('desktop tree, filtering, table, reader, history and live websocket',async(
 test('mobile tabs, content search, subset, capture and origin rejection',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto(base+'/tree/7a');
  await expect(page.locator('#denote-tree details')).toHaveCount(4);
- await page.getByRole('button',{name:'Search',exact:true}).first().click();await expect(page.locator('#denote-search')).toBeVisible();await expect(page.locator('#denote-tree')).not.toBeVisible();
+ await page.locator('#denote-toggle-list').click();await page.getByRole('button',{name:'Search',exact:true}).first().click();await expect(page.locator('#denote-search')).toBeVisible();await expect(page.locator('#denote-tree')).not.toBeVisible();
  await page.locator('#denote-content-query').fill('needle');await page.locator('#denote-content-search button').click();await expect(page.locator('#denote-results a')).toHaveCount(1);
  await page.locator('#denote-results a').click();await expect(page.locator('#denote-reader')).toBeVisible();await expect(page.locator('#denote-search')).not.toBeVisible();
- const captureResponse=page.waitForResponse(r=>r.url()===base+'/api/notes'&&r.request().method()==='POST');page.once('dialog',dialog=>dialog.accept('Browser capture'));await page.getByRole('button',{name:'Capture',exact:true}).click();const captured=await captureResponse;expect(captured.ok()).toBe(true);await expect(page.locator('#denote-reader > h1')).toContainText('Browser capture');
+ await page.locator('#denote-toggle-library').click();const captureResponse=page.waitForResponse(r=>r.url()===base+'/api/notes'&&r.request().method()==='POST');page.once('dialog',dialog=>dialog.accept('Browser capture'));await page.getByRole('button',{name:'Capture',exact:true}).click();const captured=await captureResponse;expect(captured.ok()).toBe(true);await expect(page.locator('#denote-reader > h1')).toContainText('Browser capture');
  const rejected=await page.request.post(base+'/api/notes',{data:{title:'bad'},headers:{Origin:'https://untrusted.example'}});expect(rejected.status()).toBe(403);
 });
 
@@ -67,7 +67,7 @@ test('hybrid sidebars, universal search, structured metadata and offline cache',
  await page.keyboard.press('Enter');await expect(page.locator('#denote-palette')).not.toBeVisible();
  await expect(page).toHaveURL(/\/n\/20261226T100001$/);await expect(page.locator('#denote-reader h1')).toContainText(/child/i);
  await expect(page.locator('.denote-metadata')).toBeVisible();
- await page.keyboard.press('Control+k');await page.keyboard.press('Escape');await expect(page.locator('#denote-command-trigger')).toBeFocused();
+ await page.locator('#denote-command-trigger').focus();await page.keyboard.press('Control+k');await page.keyboard.press('Escape');await expect(page.locator('#denote-command-trigger')).toBeFocused();
  const fields=await page.evaluate(async()=>{
   const {metadataView}=await import('/denote/static/reader.mjs');
   const body=document.createElement('div');body.innerHTML='<p>:STARTED: :FINISHED:</p>';
@@ -91,4 +91,58 @@ test('reader strips executable markup and keeps safe links',async({page})=>{
   return {unsafe:body.querySelector('#unsafe').getAttribute('href'),safe:body.querySelector('#safe').getAttribute('href'),removed:body.querySelectorAll('svg,math,base,[onclick],[style]').length};
  });
  expect(result).toEqual({unsafe:null,safe:'/denote/browse',removed:0});
+});
+
+test('phone navigation is collapsible and has no keyboard hints',async({page})=>{
+ await page.setViewportSize({width:320,height:740});await page.goto(base+'/');
+ await expect(page.locator('#denote-cache-status')).toContainText('synced locally');
+ const library=page.locator('#denote-toggle-library'),notes=page.locator('#denote-toggle-list');
+ await expect(library).toHaveAttribute('aria-expanded','false');await expect(notes).toHaveAttribute('aria-expanded','false');
+ await expect(page.locator('#denote-library')).not.toBeVisible();await expect(page.locator('#denote-list-sidebar')).not.toBeVisible();
+ await expect(page.locator('body')).not.toContainText('Text view');
+ expect(await page.locator('body').innerText()).not.toMatch(/Ctrl|⌘|Esc|Enter Open/);
+ await library.click();await expect(page.locator('#denote-library')).toBeVisible();
+ await library.click();await notes.click();await expect(page.locator('#denote-list-sidebar')).toBeVisible();
+ await page.locator('#denote-tree a').filter({hasText:'Root'}).first().click();
+ await expect(page.locator('.denote-reader-heading')).toBeFocused();await expect(notes).toHaveAttribute('aria-expanded','false');
+ await library.click();await notes.click();
+ const refreshed=page.waitForResponse(r=>r.url().includes('/api/notes/20261226T100000'));
+ await page.locator('#denote-refresh').click();await refreshed;
+ await expect(library).toHaveAttribute('aria-expanded','true');await expect(notes).toHaveAttribute('aria-expanded','true');
+ await page.locator('#denote-command-trigger').click();await expect(page.locator('#denote-palette')).toBeVisible();
+ expect(await page.locator('#denote-palette').innerText()).not.toMatch(/Ctrl|⌘|Esc|Enter/);
+ await page.getByRole('button',{name:'Close',exact:true}).click();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('plain fallback reads like a manual without JavaScript',async({browser})=>{
+ const context=await browser.newContext({javaScriptEnabled:false});const page=await context.newPage();
+ try{
+  await page.goto(base+'/');await expect(page.getByRole('link',{name:'Browse the plain note index'})).toBeVisible();expect((await page.getByRole('link',{name:'Browse the plain note index'}).boundingBox()).y).toBeLessThan(200);
+  await page.getByRole('link',{name:'Browse the plain note index'}).click();
+  await expect(page.getByRole('navigation',{name:'Manual navigation'})).toContainText('File: Denote');
+  await expect(page.locator('.webx-header')).toHaveCount(0);await expect(page.locator('script')).toHaveCount(0);
+  await page.getByLabel('Search',{exact:true}).fill('Root');await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.getByRole('link',{name:'Root',exact:true}).click();await expect(page.locator('main')).toContainText('Root body needle');
+ }finally{await context.close();}
+});
+
+test('mobile menu defaults follow resizing until explicitly chosen',async({page})=>{
+ await page.goto(base+'/');await expect(page.locator('#denote-cache-status')).toContainText('synced locally');
+ const menu=page.locator('#denote-toggle-library');await expect(menu).toHaveAttribute('aria-expanded','true');
+ await page.setViewportSize({width:390,height:844});await expect(menu).toHaveAttribute('aria-expanded','false');
+ await menu.click();await expect(menu).toHaveAttribute('aria-expanded','true');
+ await page.setViewportSize({width:1280,height:800});await page.setViewportSize({width:390,height:844});
+ await expect(menu).toHaveAttribute('aria-expanded','true');
+});
+
+test('wide touch screens retain compact mobile navigation',async({browser})=>{
+ const context=await browser.newContext({viewport:{width:1024,height:768},hasTouch:true,isMobile:true});
+ try{const page=await context.newPage();await page.goto(base+'/');
+  await expect(page.locator('#denote-cache-status')).toContainText('synced locally');
+  await expect(page.locator('#denote-toggle-library')).toHaveAttribute('aria-expanded','false');
+  await expect(page.locator('#denote-toggle-list')).toHaveAttribute('aria-expanded','false');
+  expect(await page.locator('body').innerText()).not.toMatch(/Ctrl|⌘|Esc/);
+  expect(await page.locator('.denote-layout').evaluate(el=>getComputedStyle(el).display)).toBe('flex');
+ }finally{await context.close();}
 });

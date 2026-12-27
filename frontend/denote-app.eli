@@ -62,6 +62,11 @@
                         (put state :current id)
                         (renderReader doc reader data prefix openNote (get state :notes))
                         (funcall activate "reader")
+                        (when (and push (get state :closeMobileMenus))
+                          (funcall (get state :closeMobileMenus)))
+                        (when push
+                          (let ((heading (js-call reader :querySelector ".denote-reader-heading")))
+                            (when heading (js-call heading :focus (js-object :preventScroll t)))))
                         (when hash
                           (let ((anchor (js-call doc :getElementById (js-call (js* "globalThis") :decodeURIComponent (js-call hash :slice 1)))))
                             (when anchor (js-call anchor :scrollIntoView))))))))))

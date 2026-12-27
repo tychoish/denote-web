@@ -106,7 +106,9 @@
      (".denote-metadata dd" (margin . "0")))
     ("@media(max-width:1000px)" (".denote-layout" (grid-template-columns . "210px 280px minmax(0,1fr)"))
      ("#denote-reader" (padding . "0 24px 40px")))
-    ("@media(max-width:767px)" (".denote-layout,#denote-app[data-library-collapsed=true] .denote-layout,#denote-app[data-list-collapsed=true] .denote-layout,#denote-app[data-library-collapsed=true][data-list-collapsed=true] .denote-layout" (display . "flex") (flex-direction . "column") (height . "auto") (min-height . "0"))
+    ("@media(max-width:767px),(hover:none) and (pointer:coarse)"
+     (".denote-keyboard-hint" (display . "none")))
+    ("@media(max-width:767px),(hover:none) and (pointer:coarse)" (".denote-layout,#denote-app[data-library-collapsed=true] .denote-layout,#denote-app[data-list-collapsed=true] .denote-layout,#denote-app[data-library-collapsed=true][data-list-collapsed=true] .denote-layout" (display . "flex") (flex-direction . "column") (height . "auto") (min-height . "0"))
      ("#denote-library,#denote-list-sidebar" (max-height . "320px") (flex . "0 0 auto") (border-bottom . "1px solid var(--denote-line)"))
      ("#denote-app[data-library-collapsed=true] #denote-library,#denote-app[data-list-collapsed=true] #denote-list-sidebar" (display . "none"))
      (".denote-commandbar" (gap . "6px") (padding . "8px") (flex-wrap . "wrap"))
@@ -115,6 +117,9 @@
      (".denote-metadata" (float . "none") (width . "auto") (margin . "0 0 25px"))
      (".denote-reader-heading" (font-size . "29px"))
      (".denote-prose" (font-size . "18px"))
-     ("#denote-app button" (min-height . "44px")))))
+     ("#denote-app button" (min-height . "44px"))
+     ("#denote-app:not([data-library-collapsed=false]) #denote-library,#denote-app:not([data-list-collapsed=false]) #denote-list-sidebar" (display . "none"))
+     (".denote-palette-input" (padding . "12px") (gap . "8px"))
+     ("#denote-palette-query" (min-width . "0") (width . "100%")))))
 (provide 'denote-web-ui)
 ;;; denote-web-ui.el ends here

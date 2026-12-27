@@ -106,12 +106,14 @@ Required =elisp_validate= runs on a dedicated sprite. The repository includes
 Elisp CI, client checks, and a Chromium browser acceptance job. No production
 server, note mutations, or network exposure happen when loading the package.
 
-* Text interface
+* Plain manual index
 :PROPERTIES:
 :CUSTOM_ID: text-interface
 :END:
 
-The header's =Text view= link opens =/browse= under the app mount.
+The plain =/browse= index remains available under the app mount. A link at
+the top of the page is shown when JavaScript is unavailable; the enhanced
+interface has no persistent Text view control.
 This server-rendered interface needs neither JavaScript nor CSS. Its GET form
 searches titles and tags in the warm index; results have stable title/ID ordering
 and pages of 100 notes. The =q= and =page= query parameters preserve navigation.
@@ -144,4 +146,10 @@ A status message distinguishes cached/stale/offline results from a successful
 refresh; storage failures fall back to the current session. Note bodies are not
 persisted by this cache. Exported note HTML is restricted before insertion:
 executable elements, non-HTML namespaces, handlers and unsupported URL schemes
-are removed. The independent Text view remains available without JavaScript.
+are removed. The plain manual index remains available without JavaScript.
+
+On phone-sized screens and coarse-pointer touch devices the menus start
+collapsed, then respect explicit menu preferences. Selecting a note closes the mobile menus and focuses its heading;
+metadata refresh leaves open menus alone. Keyboard hints are hidden on narrow
+screens and coarse-pointer touch devices. The plain fallback uses manual-style
+monospace text and Index/Application navigation without the application theme.

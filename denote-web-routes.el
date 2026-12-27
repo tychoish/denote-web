@@ -97,20 +97,23 @@
        (webx-dom-render
         (webx-dom-page
          :title "Denote"
-         :header (webx-dom-header
-                  "Denote" :actions
-                  (list `(a ((href . ,(concat prefix "/browse"))) "Text view")))
+         :header (webx-dom-header "Denote")
          :scripts (list (concat prefix "/static/denote-app.mjs"))
          :body
          `(div ((id . "denote-app") (data-prefix . ,prefix) (data-scope . ,scope)
                 (data-note-id . ,(or id "")) (data-tab . ,(if id "reader" "tree")))
+               (noscript nil
+                         (p nil (a ((href . ,(concat prefix "/browse")))
+                                   "Browse the plain note index")))
                (div ((class . "denote-commandbar"))
                     (div ((class . "denote-sidebar-controls"))
                          (button ((id . "denote-toggle-library") (type . "button")
                                   (aria-expanded . "true") (aria-controls . "denote-library")) "Library")
                          (button ((id . "denote-toggle-list") (type . "button")
                                   (aria-expanded . "true") (aria-controls . "denote-list-sidebar")) "Notes"))
-                    (button ((id . "denote-command-trigger") (type . "button")) "Find a note…  Ctrl / ⌘ K")
+                    (button ((id . "denote-command-trigger") (type . "button"))
+                            "Find a note…"
+                            (span ((class . "denote-keyboard-hint")) "  Ctrl / ⌘ K"))
                     (button ((id . "denote-theme") (type . "button")) "Theme"))
                (div ((class . "denote-layout"))
                     (aside ((id . "denote-library") (class . "denote-toolbar"))
@@ -147,7 +150,7 @@
                                           (button ((type . "submit")) "Search"))
                                     (div ((id . "denote-results")) " ")))
                     (article ((id . "denote-reader") (data-webx-panel . "reader"))
-                             (p nil "Choose a note, or press Ctrl / ⌘ K to search.")))
+                             (p nil "Choose a note or use Find a note to search.")))
                (dialog ((id . "denote-palette") (aria-label . "Find a note"))
                        (div ((class . "denote-palette-input"))
                             (input ((id . "denote-palette-query") (type . "search")
@@ -155,9 +158,9 @@
                                     (role . "combobox") (aria-controls . "denote-palette-results")
                                     (aria-expanded . "false") (aria-autocomplete . "list")
                                     (placeholder . "Find a note…") (autocomplete . "off")))
-                            (button ((id . "denote-palette-close") (type . "button")) "Esc"))
+                            (button ((id . "denote-palette-close") (type . "button")) "Close"))
                        (div ((id . "denote-palette-results") (role . "listbox")) " ")
-                       (p ((class . "denote-palette-help")) "↑ ↓ Navigate · Enter Open · Esc Close")))
+                       (p ((class . "denote-palette-help denote-keyboard-hint")) "↑ ↓ Navigate · Enter Open · Esc Close")))
          :styles (list (denote-web-ui-styles))))))))
 
 (defun denote-web-routes--search-command (query)
