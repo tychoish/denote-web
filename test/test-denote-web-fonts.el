@@ -24,9 +24,12 @@
 (ert-deftest denote-web-fonts-cover-nested-prose-and-code ()
   (let ((css (webx-css-render (denote-web-ui-styles))))
     (dolist (selector '(".denote-prose p" ".denote-prose h2" ".denote-prose td"
-                        ".denote-prose a" ".denote-prose code *"))
+                        ".denote-prose a" ".denote-prose code *"
+                        "#denote-app[data-font=sans]"))
       (should (string-search selector css)))
-    (should (string-search "font-family:var(--denote-font-serif)" css))
+    (should (string-search "--denote-font-ui:var(--denote-font-serif)" css))
+    (should (string-search "--denote-font-ui:var(--denote-font-sans)" css))
+    (should (string-search "font-family:var(--denote-font-ui)" css))
     (should (string-search "font-family:var(--denote-font-mono)" css))))
 
 (provide 'test-denote-web-fonts)

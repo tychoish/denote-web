@@ -39,12 +39,59 @@
                      :emptyMessage "No matching notes."))))
       (put state :workspace workspace)
       (put state :commandMenu menu)
-      (let ((theme (js-call doc :getElementById "denote-theme")))
-        (try (js-call root :setAttribute "data-theme" (or (js-call (get win :localStorage) :getItem "denote-theme") "light")) (catch _error nil))
-        (js-call theme :addEventListener "click"
-          (lambda () (let ((value (if (= (js-call root :getAttribute "data-theme") "dark") "light" "dark")))
-                       (js-call (get runtime :mobile) :setTheme value root)
-                       (try (js-call (get win :localStorage) :setItem "denote-theme" value) (catch _error nil))))))
+      (let* ((displayMenu (js-call doc :getElementById "denote-theme"))
+             (themeButtons (js-call doc :querySelectorAll "[data-theme-choice]"))
+             (fontButtons (js-call doc :querySelectorAll "[data-font-choice]"))
+             (applyTheme nil)
+             (applyFont nil))
+        (setq applyTheme
+          (lambda (value)
+            (let ((next (if (= value "dark") "dark" "light")))
+              (js-call (get runtime :mobile) :setTheme next root)
+              (js-call themeButtons :forEach
+                (lambda (button)
+                  (let ((selected (= (js-call button :getAttribute "data-theme-choice") next)))
+                    (js-call button :setAttribute "aria-checked" (if selected "true" "false"))
+                    (js-call button :setAttribute "aria-pressed" (if selected "true" "false")))))
+              (try (js-call (get win :localStorage) :setItem "denote-theme" next) (catch _error nil)))))
+        (setq applyFont
+          (lambda (value)
+            (let ((next (if (= value "sans") "sans" "serif")))
+              (js-call root :setAttribute "data-font" next)
+              (js-call fontButtons :forEach
+                (lambda (button)
+                  (let ((selected (= (js-call button :getAttribute "data-font-choice") next)))
+                    (js-call button :setAttribute "aria-checked" (if selected "true" "false"))
+                    (js-call button :setAttribute "aria-pressed" (if selected "true" "false")))))
+              (try (js-call (get win :localStorage) :setItem "denote-font" next) (catch _error nil)))))
+        (let ((savedTheme "light")
+              (savedFont "serif"))
+          (try (setq savedTheme (or (js-call (get win :localStorage) :getItem "denote-theme") "light")) (catch _error nil))
+          (try (setq savedFont (or (js-call (get win :localStorage) :getItem "denote-font") "serif")) (catch _error nil))
+          (funcall applyTheme savedTheme)
+          (funcall applyFont savedFont))
+        (js-call themeButtons :forEach
+          (lambda (button)
+            (js-call button :addEventListener "click"
+              (lambda () (funcall applyTheme (js-call button :getAttribute "data-theme-choice"))))))
+        (js-call fontButtons :forEach
+          (lambda (button)
+            (js-call button :addEventListener "click"
+              (lambda () (funcall applyFont (js-call button :getAttribute "data-font-choice"))))))
+        (when displayMenu
+          (js-call doc :addEventListener "keydown"
+            (lambda (event)
+              (when (and (= (get event :key) "Escape") (get displayMenu :open))
+                (put displayMenu :open false)
+                (js-call displayMenu :removeAttribute "open")
+                (let ((trigger (js-call displayMenu :querySelector "summary")))
+                  (when trigger (js-call trigger :focus))))))
+          (js-call doc :addEventListener "click"
+            (lambda (event)
+              (when (and (get displayMenu :open) (get event :target)
+                         (not (js-call displayMenu :contains (get event :target))))
+                (put displayMenu :open false)
+                (js-call displayMenu :removeAttribute "open"))))))
       (js-call (js-call doc :getElementById "denote-refresh") :addEventListener "click" refresh)
       (js-object :workspace workspace :commandMenu menu)))
   (export validateIndex installUX))
