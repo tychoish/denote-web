@@ -6,6 +6,7 @@
 (require 'denote-web-text)
 (require 'webx-apps)
 (require 'webx-dom)
+(require 'webx-view)
 (require 'denote-web-ui)
 (require 'dom)
 (require 'denote-web-sync)
@@ -151,16 +152,9 @@
                                     (div ((id . "denote-results")) " ")))
                     (article ((id . "denote-reader") (data-webx-panel . "reader"))
                              (p nil "Choose a note or use Find a note to search.")))
-               (dialog ((id . "denote-palette") (aria-label . "Find a note"))
-                       (div ((class . "denote-palette-input"))
-                            (input ((id . "denote-palette-query") (type . "search")
-                                    (aria-label . "Search titles, sequences and tags")
-                                    (role . "combobox") (aria-controls . "denote-palette-results")
-                                    (aria-expanded . "false") (aria-autocomplete . "list")
-                                    (placeholder . "Find a note…") (autocomplete . "off")))
-                            (button ((id . "denote-palette-close") (type . "button")) "Close"))
-                       (div ((id . "denote-palette-results") (role . "listbox")) " ")
-                       (p ((class . "denote-palette-help denote-keyboard-hint")) "↑ ↓ Navigate · Enter Open · Esc Close")))
+               ,(webx-command-menu
+                 :id "denote-palette" :title "Find a note…"
+                 :search-label "Search titles, sequences and tags"))
          :styles (list (denote-web-ui-styles))))))))
 
 (defun denote-web-routes--search-command (query)

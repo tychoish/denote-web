@@ -90,12 +90,11 @@
      (border . "1px solid var(--denote-line)") (border-radius . "10px") (background . "var(--denote-paper)")
      (color . "var(--denote-ink)") (top . "12vh") (max-height . "75vh"))
     ("#denote-palette::backdrop" (background . "#11182777"))
-    (".denote-palette-input" (display . "flex") (gap . "12px") (padding . "18px") (border-bottom . "1px solid var(--denote-line)"))
+    ("#denote-palette .webx-command-input" (display . "flex") (gap . "12px") (padding . "18px") (border-bottom . "1px solid var(--denote-line)"))
     ("#denote-palette-results" (max-height . "50vh") (overflow . "auto") (padding . "8px"))
     ("#denote-palette-results button" (display . "block") (width . "100%") (text-align . "left")
      (padding . "12px") (border . "0"))
     ("#denote-palette-results [aria-selected=true]" (background . "var(--denote-wash)"))
-    (".denote-palette-help" (font-size . "13px") (color . "var(--denote-muted)") (padding . "0 18px"))
     (".dimmed>details>summary .denote-note-title"
      (font-style . "italic") (color . "var(--denote-muted)"))
     ("#denote-app input,#denote-app select" (font-size . "16px"))
@@ -119,7 +118,7 @@
      (".denote-prose" (font-size . "18px"))
      ("#denote-app button" (min-height . "44px"))
      ("#denote-app:not([data-library-collapsed=false]) #denote-library,#denote-app:not([data-list-collapsed=false]) #denote-list-sidebar" (display . "none"))
-     (".denote-palette-input" (padding . "12px") (gap . "8px"))
+     ("#denote-palette .webx-command-input" (padding . "12px") (gap . "8px"))
      ("#denote-palette-query" (min-width . "0") (width . "100%")))))
 (provide 'denote-web-ui)
 ;;; denote-web-ui.el ends here

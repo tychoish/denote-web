@@ -12,6 +12,7 @@
         (list (expand-file-name "~/src/webx.el") (expand-file-name "~/src/magit-dash")))
 (add-to-list 'load-path default-directory)
 (require 'denote-web)
+(require 'webx-view)
 (require 'magit-dash)
 (setq denote-directory (getenv "DENOTE_WEB_TEST_DIRECTORY"))
 (setq denote-web-allow-mutations t)
@@ -30,6 +31,20 @@
    ("20261226T100004--unsequenced__work.org" . "#+title: Unsequenced\nUnsequenced body\n")))
 (webx-apps-start :host "127.0.0.1" :port (string-to-number (or (getenv "DENOTE_WEB_TEST_PORT") "0")) :mode 'local-only)
 (denote-web-start)
+(let ((app (webx-apps-get 'denote)))
+  (push (webx-route
+         'GET "/component-workspaces"
+         (lambda (_request)
+           (webx-html
+            (webx-dom-page
+             :title "Nested workspace fixture"
+             :styles (list (webx-view-stylesheet))
+             :body (webx-workspace
+                    :id "outer" :navigation "Outer navigation"
+                    :content (webx-workspace
+                              :id "inner" :navigation "Inner navigation"
+                              :content "Nested reading content"))))))
+        (webx-app-routes app)))
 (write-region (number-to-string (webx-server-port webx-apps--server)) nil
               (getenv "DENOTE_WEB_TEST_READY") nil 'silent)
 (while t (accept-process-output nil 0.05))

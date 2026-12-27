@@ -153,3 +153,16 @@ collapsed, then respect explicit menu preferences. Selecting a note closes the m
 metadata refresh leaves open menus alone. Keyboard hints are hidden on narrow
 screens and coarse-pointer touch devices. The plain fallback uses manual-style
 monospace text and Index/Application navigation without the application theme.
+
+** Shared component runtime
+:PROPERTIES:
+:CUSTOM_ID: shared-component-runtime
+:END:
+
+The hybrid interface delegates workspace preferences, command-menu keyboard and
+focus behavior, metadata storage, metadata/breadcrumb presentation and scoped
+tabs to Webx's =workspace=, =command-menu=, =cache=, =presentation= and =tabs=
+Eliscript modules. They load from =/_webx/assets/= at boot. Denote retains note
+identity, filter syntax, index validation, Org property extraction and HTML
+sanitization. Metadata refresh does not close mobile navigation or steal focus;
+only an explicit note selection does so.

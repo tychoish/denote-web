@@ -69,10 +69,9 @@ test('hybrid sidebars, universal search, structured metadata and offline cache',
  await expect(page.locator('.denote-metadata')).toBeVisible();
  await page.locator('#denote-command-trigger').focus();await page.keyboard.press('Control+k');await page.keyboard.press('Escape');await expect(page.locator('#denote-command-trigger')).toBeFocused();
  const fields=await page.evaluate(async()=>{
-  const {metadataView}=await import('/denote/static/reader.mjs');
+  const {metadataFields}=await import('/denote/static/reader.mjs');
   const body=document.createElement('div');body.innerHTML='<p>:STARTED: :FINISHED:</p>';
-  const view=metadataView(document,{id:'fixture',sequence:'',tags:[],filename:'fixture.org'},body);
-  return [...view.querySelectorAll('dt')].map(dt=>[dt.textContent,dt.nextElementSibling.textContent]);
+  return metadataFields({id:'fixture',sequence:'',tags:[],filename:'fixture.org'},body);
  });
  expect(fields).toContainEqual(['started','—']);expect(fields).toContainEqual(['finished','—']);
  await page.route('**/api/index.json',route=>route.abort());await page.reload();
@@ -145,4 +144,18 @@ test('wide touch screens retain compact mobile navigation',async({browser})=>{
   expect(await page.locator('body').innerText()).not.toMatch(/Ctrl|⌘|Esc/);
   expect(await page.locator('.denote-layout').evaluate(el=>getComputedStyle(el).display)).toBe('flex');
  }finally{await context.close();}
+});
+
+
+test('nested semantic workspace closure remains scoped to its owner',async({page})=>{
+ await page.goto(base+'/component-workspaces');
+ await page.evaluate(async()=>{
+  const {createWorkspace}=await import('/_webx/assets/workspace.mjs');
+  window.outerWorkspace=createWorkspace({root:document.getElementById('outer')});
+  window.innerWorkspace=createWorkspace({root:document.getElementById('inner')});
+ });
+ await expect(page.locator('#outer-navigation')).toBeVisible();await expect(page.locator('#inner-navigation')).toBeVisible();
+ await page.locator('#outer-toggle-navigation').click();await expect(page.locator('#outer-navigation')).not.toBeVisible();await expect(page.locator('#inner-navigation')).toBeVisible();
+ await page.locator('#inner-toggle-navigation').click();await expect(page.locator('#inner-navigation')).not.toBeVisible();
+ await page.locator('#outer-toggle-navigation').click();await expect(page.locator('#outer-navigation')).toBeVisible();await expect(page.locator('#inner-navigation')).not.toBeVisible();
 });
