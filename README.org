@@ -192,3 +192,14 @@ The [[https://github.com/kn66/commonmark-gfm.el][commonmark-gfm upstream]] is an
 ELPAish recipe mirrors it without private vendored copies. Diagram
 scripts, external rendering commands and automatic styles are disabled.
 Denote Web owns URL checks, note routing and page styling.
+
+* Typography
+:PROPERTIES:
+:CUSTOM_ID: typography
+:END:
+
+Reading text, headings, links and tables use Source Serif 4. Controls
+use Source Sans 3; code, metadata and identifiers use Source Code Pro.
+The Google Fonts stylesheets use =display=swap=, so local serif, sans
+and monospace fallbacks remain readable while fonts load or offline.
+The plain/manual reader keeps its monospace presentation.

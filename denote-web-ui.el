@@ -2,9 +2,40 @@
 ;;; Commentary:
 ;; Lisp CSS rules for independently collapsible navigation and serif reading.
 ;;; Code:
+(defconst denote-web-ui-font-sans
+  "'Source Sans 3',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"
+  "Readable interface font with platform sans-serif fallbacks.")
+
+(defconst denote-web-ui-font-serif
+  "'Source Serif 4',Georgia,'Times New Roman',serif"
+  "Reading font with resilient local serif fallbacks.")
+
+(defconst denote-web-ui-font-mono
+  "'Source Code Pro',ui-monospace,SFMono-Regular,Consolas,monospace"
+  "Code and metadata font with platform monospace fallbacks.")
+
+(defun denote-web-ui-font-head (&optional manual)
+  "Return Google Fonts links with swap rendering and local fallbacks.
+MANUAL requests only the monospaced family for the plain reading view."
+  (let ((families
+         (if manual
+             "family=Source+Code+Pro:wght@400;500;600"
+           (concat "family=Source+Code+Pro:wght@400;500;600&"
+                   "family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&"
+                   "family=Source+Serif+4:ital,wght@0,400;0,500;0,600;0,700;1,400"))))
+    `((link ((rel . "preconnect") (href . "https://fonts.googleapis.com")))
+      (link ((rel . "preconnect") (href . "https://fonts.gstatic.com")
+             (crossorigin . "anonymous")))
+      (link ((rel . "stylesheet")
+             (href . ,(concat "https://fonts.googleapis.com/css2?" families
+                              "&display=swap")))))))
+
 (defun denote-web-ui-styles ()
   "Return responsive note-browser CSS rules."
-  '(("body" (background . "#ffffff") (color . "#19212d") (font-family . "system-ui,sans-serif"))
+  `((":root" ("--denote-font-sans" . ,denote-web-ui-font-sans)
+              ("--denote-font-serif" . ,denote-web-ui-font-serif)
+              ("--denote-font-mono" . ,denote-web-ui-font-mono))
+    ("body" (background . "#ffffff") (color . "#19212d") (font-family . "var(--denote-font-sans)"))
     (".webx-header" (padding . "8px 18px") (background . "#f5f6f8"))
     (".webx-header-title" (font-size . "18px"))
     (".webx-header-actions a" (font-size . "14px"))
@@ -18,7 +49,7 @@
      ("--denote-muted" . "#b2bed0") ("--denote-line" . "#3a4658")
      ("--denote-accent" . "#a7b5ff"))
     ("#denote-app a" (color . "var(--denote-accent)"))
-    ("#denote-app button,#denote-app input,#denote-app select" (font-family . "system-ui,sans-serif")
+    ("#denote-app button,#denote-app input,#denote-app select" (font-family . "var(--denote-font-sans)")
      (font-size . "15px") (color . "var(--denote-ink)") (background . "var(--denote-paper)")
      (border . "1px solid var(--denote-line)") (border-radius . "6px") (min-height . "36px") (padding . "7px 10px"))
     ("#denote-app :focus-visible" (outline . "2px solid var(--denote-accent)") (outline-offset . "3px"))
@@ -54,7 +85,7 @@
      (vertical-align . "middle") (text-decoration . "none"))
     ("#denote-tree summary>button" (padding . "3px 6px") (min-height . "28px")
      (margin-left . "5px") (font-size . "17px"))
-    (".denote-sequence" (display . "inline-block") (font-family . "ui-monospace,monospace")
+    (".denote-sequence" (display . "inline-block") (font-family . "var(--denote-font-mono)")
      (font-size . "12px") (color . "var(--denote-accent)") (padding . "2px 6px")
      (border . "1px solid var(--denote-line)") (border-radius . "4px") (margin-right . "8px"))
     (".denote-note-title" (font-size . "15px") (color . "var(--denote-ink)"))
@@ -62,18 +93,22 @@
     (".denote-reader-crumbs" (font-size . "14px") (padding . "18px 0")
      (border-bottom . "1px solid var(--denote-line)") (margin-bottom . "30px"))
     (".denote-reader-crumbs a" (color . "var(--denote-muted)") (text-decoration . "none"))
-    (".denote-reader-heading" (font-family . "Georgia,serif") (font-size . "36px") (line-height . "1.2")
+    (".denote-reader-heading" (font-family . "var(--denote-font-serif)") (font-size . "36px") (line-height . "1.2")
      (font-weight . "500") (margin . "16px 0 25px"))
     (".denote-metadata" (float . "right") (width . "min(340px,47%)")
      (margin . "0 0 22px 26px") (padding . "15px") (border . "1px solid var(--denote-line)")
      (border-radius . "7px") (background . "var(--denote-wash)"))
-    (".denote-metadata summary" (font-family . "system-ui,sans-serif") (font-size . "14px") (cursor . "pointer"))
+    (".denote-metadata summary" (font-family . "var(--denote-font-sans)") (font-size . "14px") (cursor . "pointer"))
     (".denote-metadata dl" (display . "grid") (grid-template-columns . "1fr") (gap . "5px")
-     (font-family . "ui-monospace,monospace") (font-size . "12px") (line-height . "1.6"))
+     (font-family . "var(--denote-font-mono)") (font-size . "12px") (line-height . "1.6"))
     (".denote-metadata dt" (color . "var(--denote-muted)"))
     (".denote-metadata dt:after" (content . "':'"))
     (".denote-metadata dd" (white-space . "pre-wrap") (margin . "0 0 7px") (overflow-wrap . "anywhere"))
-    (".denote-prose" (font-family . "Georgia,'Times New Roman',serif") (font-size . "19px") (line-height . "1.85"))
+    (".denote-prose" (font-family . "var(--denote-font-serif)") (font-size . "19px") (line-height . "1.85"))
+    (".denote-prose p,.denote-prose h1,.denote-prose h2,.denote-prose h3,.denote-prose h4,.denote-prose h5,.denote-prose h6,.denote-prose table,.denote-prose th,.denote-prose td,.denote-prose a,.denote-prose li,.denote-prose blockquote,.denote-prose dd,.denote-prose dt"
+     (font-family . "var(--denote-font-serif)"))
+    (".denote-prose code,.denote-prose pre,.denote-prose kbd,.denote-prose samp,.denote-prose code *,.denote-prose pre *,.denote-metadata,.denote-sequence,#denote-app .webx-identifier"
+     (font-family . "var(--denote-font-mono)"))
     (".denote-prose p" (margin . "0 0 22px"))
     (".denote-prose h2" (font-size . "27px") (line-height . "1.3") (margin . "32px 0 15px"))
     (".denote-prose h3" (font-size . "22px"))

@@ -4,17 +4,20 @@
 ;;; Code:
 (require 'denote-web-render)
 (require 'webx-dom)
+(require 'denote-web-ui)
 (require 'url-util)
 
 (defun denote-web-text--page (title prefix children)
   "Build a plain manual-style page with TITLE, PREFIX and CHILDREN."
   (webx-dom-page
    :title title :include-base-css nil
-   :styles '(((body (font-family . "ui-monospace,monospace")
+   :head-extra (denote-web-ui-font-head t)
+   :styles `(((body (font-family . ,denote-web-ui-font-mono)
                     (font-size . "16px") (line-height . "1.6")
                     (background . "white") (color . "black")
                     (max-width . "80ch") (margin . "1.5rem auto") (padding . "0 1rem"))
-              ("h1,h2,h3" (font-family . "inherit") (line-height . "1.3"))
+              ("h1,h2,h3,h4,h5,h6,p,table,th,td,a,code,pre,kbd,samp" (font-family . "inherit"))
+              ("h1,h2,h3" (line-height . "1.3"))
               (h1 (font-size . "1.25rem"))
               (a (color . "#0000aa") (text-decoration . "underline"))
               ("input,button" (font . "inherit") (max-width . "100%")

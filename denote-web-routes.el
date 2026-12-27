@@ -99,6 +99,7 @@
        (webx-dom-render
         (webx-dom-page
          :title "Denote"
+         :head-extra (denote-web-ui-font-head)
          :header (webx-dom-header "Denote")
          :scripts (list (concat prefix "/static/denote-app.mjs"))
          :body

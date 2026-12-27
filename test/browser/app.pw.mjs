@@ -170,3 +170,26 @@ test('native Markdown works in enhanced and plain readers across note formats',a
  const context=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:844}});
  try{const plain=await context.newPage();await plain.goto(base+'/read/20261226T110000');await expect(plain.locator('strong')).toHaveText('Native bold');await expect(plain.locator('details pre')).toContainText('custom: metadata-value');await expect(plain.locator('a[href^="javascript:"]')).toHaveCount(0);await plain.getByRole('link',{name:'Org anchor',exact:true}).click();await expect(plain).toHaveURL(/read\/20261226T100000#anchor$/);await expect(plain.locator('#anchor')).toBeVisible();}finally{await context.close();}
 });
+
+test('Source font stacks preserve serif nested prose and mono code without network fonts',async({browser})=>{
+ for(const width of [1280,320]){
+  const context=await browser.newContext({viewport:{width,height:850}});const page=await context.newPage();
+  await page.route('https://fonts.googleapis.com/**',route=>route.abort());await page.route('https://fonts.gstatic.com/**',route=>route.abort());
+  try{
+   await page.goto(base+'/n/20261226T100000');await expect(page.locator('.denote-prose')).toContainText('Root body');
+   const sheet=page.locator('link[rel=stylesheet][href*="fonts.googleapis.com/css2"]');await expect(sheet).toHaveCount(1);expect(await sheet.getAttribute('href')).toContain('display=swap');
+   await expect(page.locator('.denote-prose p').first()).toHaveCSS('font-family',/Source Serif 4.*serif$/);
+   await page.locator('#denote-app').evaluate(body=>{const probe=document.createElement('div');probe.id='font-probes';probe.className='denote-prose';probe.innerHTML='<p>Paragraph <a href="#">nested link</a></p><h2>Heading</h2><table><tbody><tr><td>Table cell</td></tr></tbody></table><p><code>inline code</code></p><pre><code>block code</code></pre>';body.append(probe);});
+   for(const selector of ['#font-probes p','#font-probes a','#font-probes h2','#font-probes td','.denote-reader-heading']){
+    await expect(page.locator(selector).first()).toHaveCSS('font-family',/Source Serif 4.*serif$/);
+   }
+   for(const selector of ['#font-probes code','#font-probes pre','.denote-metadata dd','.denote-sequence'])await expect(page.locator(selector).first()).toHaveCSS('font-family',/Source Code Pro.*monospace$/);
+   await expect(page.locator('#denote-filter')).toHaveCSS('font-family',/Source Sans 3.*sans-serif$/);
+   // CSS family names can look correct while inheritance renders another face.
+   const session=await context.newCDPSession(page);await session.send('DOM.enable');await session.send('CSS.enable');
+   const {root}=await session.send('DOM.getDocument');const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#font-probes p'});
+   const {fonts}=await session.send('CSS.getPlatformFontsForNode',{nodeId});expect(fonts.some(font=>/serif|times|georgia|roman/i.test(font.familyName)&&font.glyphCount>0)).toBe(true);
+   await page.goto(base+'/read/20261226T100000');await expect(page.locator('body')).toHaveCSS('font-family',/Source Code Pro.*monospace$/);await expect(page.locator('main p').first()).toHaveCSS('font-family',/Source Code Pro.*monospace$/);
+  }finally{await context.close();}
+ }
+});
