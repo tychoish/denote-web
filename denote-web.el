@@ -16,6 +16,7 @@
 (require 'webx-apps)
 (require 'webx-dom)
 (require 'denote-web-routes)
+(require 'denote-web-cache)
 
 (defconst denote-web--directory
   (file-name-directory (or load-file-name buffer-file-name))
@@ -54,6 +55,7 @@
 (defun denote-web-start ()
   "Register Denote and start webx unless its shared server is running."
   (interactive)
+  (denote-web-cache-load)
   (denote-web-index-build)
   (denote-web-index-install-hooks)
   (when (eq (denote-web-sync-install-hooks) 'unavailable)
@@ -64,12 +66,15 @@
             #'denote-web-render-invalidate-cache)
   (denote-web-register)
   (unless webx-apps--server
-    (webx-apps-start)))
+    (webx-apps-start))
+  (denote-web-cache-warmup denote-web-prefix))
 
 ;;;###autoload
 (defun denote-web-stop ()
   "Unmount Denote from webx."
   (interactive)
+  (denote-web-cache-stop-workers)
+  (denote-web-cache-save)
   (denote-web-index-remove-hooks)
   (denote-web-sync-install-hooks t)
   (remove-hook 'denote-web-after-index-update-functions
