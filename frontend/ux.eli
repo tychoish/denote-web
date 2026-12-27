@@ -12,7 +12,7 @@
     (let* ((win (get doc :defaultView)) (root (js-call doc :getElementById "denote-app"))
            (workspace (js-call (get runtime :workspace) :createWorkspace
                         (js-object :window win :root root
-                          :panes (js-call (js-array "library" "list") :map
+                          :panes (js-call (js-array "list") :map
                                    (lambda (name)
                                      (js-object :name name
                                        :button (js-call doc :getElementById (str "denote-toggle-" name))
@@ -39,6 +39,35 @@
                      :emptyMessage "No matching notes."))))
       (put state :workspace workspace)
       (put state :commandMenu menu)
+      (let ((library (js-call doc :getElementById "denote-library"))
+            (libraryToggle (js-call doc :getElementById "denote-toggle-library"))
+            (setLibraryOpen nil))
+        (setq setLibraryOpen
+          (lambda (open)
+            (js-call root :setAttribute "data-library-collapsed" (if open "false" "true"))
+            (when libraryToggle
+              (js-call libraryToggle :setAttribute "aria-expanded" (if open "true" "false")))
+            (when open
+              (let ((filterInput (js-call doc :getElementById "denote-filter")))
+                (when filterInput (js-call filterInput :focus))))))
+        (when (and library libraryToggle)
+          (js-call libraryToggle :addEventListener "click"
+            (lambda ()
+              (funcall setLibraryOpen (= (js-call root :getAttribute "data-library-collapsed") "true"))))
+          (js-call doc :addEventListener "keydown"
+            (lambda (event)
+              (when (and (= (get event :key) "Escape")
+                         (= (js-call root :getAttribute "data-library-collapsed") "false"))
+                (funcall setLibraryOpen false)
+                (js-call libraryToggle :focus))))
+          (js-call doc :addEventListener "click"
+            (lambda (event)
+              (let ((target (get event :target)))
+                (when (and (= (js-call root :getAttribute "data-library-collapsed") "false")
+                           target
+                           (not (js-call library :contains target))
+                           (not (js-call libraryToggle :contains target)))
+                  (funcall setLibraryOpen false)))))))
       (let* ((displayMenu (js-call doc :getElementById "denote-theme"))
              (themeButtons (js-call doc :querySelectorAll "[data-theme-choice]"))
              (fontButtons (js-call doc :querySelectorAll "[data-font-choice]"))
