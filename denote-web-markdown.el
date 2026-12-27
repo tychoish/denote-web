@@ -10,6 +10,7 @@
 (require 'url-util)
 (require 'webx-dom)
 (require 'commonmark-gfm)
+(require 'denote-web-highlight)
 
 (declare-function denote-web-render--heading-anchor "denote-web-render" (title))
 (declare-function denote-web-render--search-anchor "denote-web-render" (id search))
@@ -160,6 +161,7 @@ schemes are disabled by the adapter; no process is started."
       (denote-web-markdown--headings document)
       (denote-web-markdown--links document prefix)
       (denote-web-markdown--safe-urls document)
+      (denote-web-highlight-blocks document)
       (webx-dom-render `(div ((class . "denote-markdown"))
                              ,@(dom-children (car (dom-by-tag document 'body))))))))
 
