@@ -20,8 +20,14 @@
               ("h1,h2,h3" (line-height . "1.3"))
               (h1 (font-size . "1.25rem"))
               (a (color . "#0000aa") (text-decoration . "underline"))
+              ("form[role=search]" (display . "flex") (gap . "0.4rem") (align-items . "center")
+                                   (max-width . "32rem") (margin . "0.75rem 0"))
+              ("form[role=search] input[type=search]" (flex . "1 1 auto") (min-width . "0"))
               ("input,button" (font . "inherit") (max-width . "100%")
-                              (min-height . "2.75rem"))
+                              (padding . "0.2rem 0.5rem"))
+              (".webx-results" (list-style . "disc") (padding-left . "1.5rem"))
+              (".webx-results li" (margin-bottom . "0.75rem"))
+              (".denote-meta" (margin . "0") (font-size . "0.9em") (color . "#444"))
               ("pre,table" (max-width . "100%") (overflow-x . "auto"))
               (img (max-width . "100%"))
               (main (overflow-wrap . "anywhere"))))
@@ -73,9 +79,10 @@
                             (when filename
                               (list (denote-web-text--src-link prefix filename)))))))
     (when parts
-      `(p nil ,@(denote-web-text--interleave
-                 " · "
-                 (seq-map (lambda (part) (cons 'span (cons nil part))) parts))))))
+      `(div ((class . "denote-meta"))
+            ,@(denote-web-text--interleave
+               " · "
+               (seq-map (lambda (part) (cons 'span (cons nil part))) parts))))))
 
 (defun denote-web-text--results (notes prefix &optional empty-message)
   "Build a linked result list for NOTES under PREFIX.
@@ -127,8 +134,8 @@ Preserve optional hidden TAG and SEQ-PREFIX filters."
   `(form ((action . ,action) (method . "get") (role . "search"))
          ,@(when tag `((input ((type . "hidden") (name . "tag") (value . ,tag)))))
          ,@(when seq-prefix `((input ((type . "hidden") (name . "prefix") (value . ,seq-prefix)))))
-         (label ((for . "webx-search")) "Search")
          (input ((id . "webx-search") (type . "search") (name . "q")
+                 (aria-label . "Search") (placeholder . "Search…")
                  (value . ,query)))
          (button ((type . "submit")) "Search")))
 
@@ -171,6 +178,12 @@ When ROUTE-TAG is non-nil, render as the `/tags/:tag' listing page."
            (start (min count (* (1- page) 100)))
            (end (min count (+ start 100)))
            (slice (seq-subseq notes start end))
+           (total-pages (max 1 (ceiling count 100.0)))
+           (shown (length slice))
+           (page-summary (if (zerop count)
+                             "0 notes; page 1 of 1"
+                           (format "%d notes on this page (%d total; page %d of %d)"
+                                   shown count page total-pages)))
            (base-path (if route-tag
                           (concat prefix "/tags/" (url-hexify-string route-tag))
                         (concat prefix "/browse")))
@@ -193,7 +206,7 @@ When ROUTE-TAG is non-nil, render as the `/tags/:tag' listing page."
                      " | " (a ((href . ,(concat prefix "/tags"))) "All tags")))
                (denote-web-text--search-form
                 base-path query (unless route-tag tag) seq-prefix)
-               `(p nil ,(format "%d notes; page %d" count page))
+               `(p nil ,page-summary)
                (denote-web-text--results slice prefix empty-message)
                (denote-web-text--pagination
                 base-path query page (< end count) (unless route-tag tag) seq-prefix))))))))
@@ -266,7 +279,8 @@ When ROUTE-TAG is non-nil, render as the `/tags/:tag' listing page."
         (webx-error 404 "Unknown note")
       (let* ((html (denote-web-render-note id prefix))
              (frontmatter (denote-web-render-frontmatter id))
-             (series (denote-web-render-series id))
+             (series (unless (eq denote-web-show-series 'never)
+                       (denote-web-render-series id)))
              (meta (denote-web-text--note-meta note prefix))
              (document (with-temp-buffer
                          (insert html)

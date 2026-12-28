@@ -24,21 +24,39 @@
            (metadataCache (js-call (get runtime :cache) :createMetadataCache
                             (js-object :window win :key (str "denote-metadata-v1:" prefix)
                                        :version 1 :maxAge 300000 :validate validateIndex)))
-           (render nil) (receiveIndex nil) (refresh nil) (openNote nil) (activate nil) (narrow nil) (mutate nil))
+           (render nil) (renderActiveView nil) (receiveIndex nil) (refresh nil) (openNote nil) (activate nil) (narrow nil) (mutate nil)
+           (treeDirty t) (tableDirty t) (lastMatches (js-array)) (lastVisible (js-array))
+           (pendingTimer nil) (debounceMs 80))
       (put state :ready nil)
+      (setq renderActiveView
+        (lambda ()
+          (if (= (get state :tab) "table")
+            (when tableDirty
+              (setq tableDirty false)
+              (renderTable doc table lastMatches prefix openNote state render))
+            (when treeDirty
+              (setq treeDirty false)
+              (renderTree doc tree lastVisible prefix openNote (get state :scope) (get state :depth) narrow collapse)))))
       (setq activate
         (lambda (tab)
-          (let ((next (selectTab tab)))
+          (let ((next (selectTab tab))
+                (tableBtn (js-call doc :getElementById "denote-toggle-table"))
+                (listBtn (js-call doc :getElementById "denote-toggle-list")))
             (when (and (= next "table") (not (= (get state :tab) "table")))
               (put state :previousTab (get state :tab)))
-            (put state :tab next))
-          (js-call root :setAttribute "data-tab" (get state :tab))
-          (let ((tableBtn (js-call doc :getElementById "denote-toggle-table")))
+            (put state :tab next)
+            (js-call root :setAttribute "data-tab" next)
             (when tableBtn
               (js-call tableBtn :setAttribute "aria-pressed"
-                       (if (= (get state :tab) "table") "true" "false"))))
-          (js-call tabs :activate (get state :tab))
-          (funcall render)))
+                       (if (= next "table") "true" "false")))
+            (when listBtn
+              (let ((inTable (= next "table")))
+                (put listBtn :disabled inTable)
+                (if inTable
+                  (js-call listBtn :setAttribute "aria-disabled" "true")
+                  (js-call listBtn :removeAttribute "aria-disabled"))))
+            (js-call tabs :activate next)
+            (funcall renderActiveView))))
       (setq narrow
         (lambda (scope push)
           (put state :scope scope)
@@ -60,10 +78,14 @@
         (lambda (id hash push)
           (put state :current id)
           (when push (js-call (get win :history) :pushState nil "" (str (noteURL prefix id) hash)))
+          (when pendingTimer
+            (js-call win :clearTimeout pendingTimer)
+            (setq pendingTimer nil))
           (put state :request (1+ (get state :request)))
           (let ((ticket (get state :request))
                 (known (js-call (get state :notes) :find (lambda (n) (= (get n :id) id))))
-                (previewed false))
+                (previewed false)
+                (runFetch nil))
             (when (and known (or push (not (= (js-call reader :getAttribute "data-note-id") id))))
               (renderReaderPreview doc reader known prefix openNote)
               (funcall activate "reader")
@@ -71,35 +93,41 @@
                 (js-call (get state :workspace) :afterNavigate (if push "selection" "refresh")
                          (js-call reader :querySelector ".denote-reader-heading")))
               (setq previewed t))
-            (js-call
-              (js-call
-                (js-call (funcall (get win :fetch) (str prefix "/api/notes/" id))
-                  :then (lambda (response)
-                          (unless (get response :ok)
-                            (throw (new globalThis.Error "Cannot load note")))
-                          (js-call response :json)))
-                :then (lambda (data)
-                        (when (= ticket (get state :request))
-                          (put state :current id)
-                          (renderReader doc reader data prefix openNote (get state :notes) (get runtime :presentation))
-                          (funcall activate "reader")
-                          (when (get state :workspace)
-                            (js-call (get state :workspace) :afterNavigate
-                                     (if (and push (not previewed)) "selection" "refresh")
-                                     (js-call reader :querySelector ".denote-reader-heading")))
-                          (when hash
-                            (let ((anchor (js-call doc :getElementById
-                                            (js-call (js* "globalThis") :decodeURIComponent (js-call hash :slice 1)))))
-                              (when anchor (js-call anchor :scrollIntoView)))))))
-              :catch (lambda (err)
-                       (when (= ticket (get state :request))
-                         (let ((msg (element doc "p" (str "Unable to load note: " (or (get err :message) err)))))
-                           (js-call msg :setAttribute "class" "denote-error")
-                           (js-call msg :setAttribute "role" "alert")
-                           (let ((loading (js-call reader :querySelector ".denote-loading")))
-                             (if loading
-                               (js-call loading :replaceWith msg)
-                               (js-call reader :append msg))))))))))
+            (setq runFetch
+              (lambda ()
+                (setq pendingTimer nil)
+                (js-call
+                  (js-call
+                    (js-call (funcall (get win :fetch) (str prefix "/api/notes/" id))
+                      :then (lambda (response)
+                              (unless (get response :ok)
+                                (throw (new globalThis.Error "Cannot load note")))
+                              (js-call response :json)))
+                    :then (lambda (data)
+                            (when (= ticket (get state :request))
+                              (put state :current id)
+                              (renderReader doc reader data prefix openNote (get state :notes) (get runtime :presentation))
+                              (funcall activate "reader")
+                              (when (get state :workspace)
+                                (js-call (get state :workspace) :afterNavigate
+                                         (if (and push (not previewed)) "selection" "refresh")
+                                         (js-call reader :querySelector ".denote-reader-heading")))
+                              (when hash
+                                (let ((anchor (js-call doc :getElementById
+                                                (js-call (js* "globalThis") :decodeURIComponent (js-call hash :slice 1)))))
+                                  (when anchor (js-call anchor :scrollIntoView)))))))
+                  :catch (lambda (err)
+                           (when (= ticket (get state :request))
+                             (let ((msg (element doc "p" (str "Unable to load note: " (or (get err :message) err)))))
+                               (js-call msg :setAttribute "class" "denote-error")
+                               (js-call msg :setAttribute "role" "alert")
+                               (let ((loading (js-call reader :querySelector ".denote-loading")))
+                                 (if loading
+                                   (js-call loading :replaceWith msg)
+                                   (js-call reader :append msg)))))))))
+            (if push
+              (setq pendingTimer (js-call win :setTimeout runFetch debounceMs))
+              (funcall runFetch)))))
       (setq render
         (lambda ()
           (try
@@ -119,8 +147,11 @@
                       (let ((button (element doc "button" (get note :sequence))))
                         (js-call button :addEventListener "click" (lambda () (funcall narrow (get note :sequence))))
                         (js-call crumbs :append button))))))
-              (renderTree doc tree visible prefix openNote (get state :scope) (get state :depth) narrow collapse)
-              (renderTable doc table matches prefix openNote state render)
+              (setq lastMatches matches)
+              (setq lastVisible visible)
+              (setq treeDirty t)
+              (setq tableDirty t)
+              (funcall renderActiveView)
               (put status :textContent (str (js-length matches) " matching notes")))
             (catch err (put status :textContent (str err))))))
       (setq receiveIndex
@@ -228,6 +259,7 @@
       (let ((closeSocket (get state :close)))
         (put state :close
           (lambda ()
+            (when pendingTimer (js-call win :clearTimeout pendingTimer) (setq pendingTimer nil))
             (when closeSocket (funcall closeSocket))
             (js-call tabs :destroy)
             (js-call (get state :workspace) :destroy)

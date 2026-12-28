@@ -229,12 +229,21 @@ test('new UI: empty reader, backlinks, series, src link, display mode, and launc
  await expect(page.locator('#denote-app')).toHaveAttribute('data-controls-display','icons');
  await page.locator('#denote-display-trigger').click();
  await page.locator('#denote-controls-both').click();
- // Note with zero backlinks hides .denote-backlinks; shows series + src link
+ // Note with zero backlinks hides .denote-backlinks; series hidden when tree visible, shown when collapsed; reader Text/Raw + metadata src links
  await page.goto(base+'/n/20261226T100002');
  await expect(page.locator('#denote-reader h1')).toContainText('Second');
  await expect(page.locator('.denote-backlinks')).toHaveCount(0);
+ await expect(page.locator('.denote-reader-links a')).toHaveCount(2);
+ await expect(page.locator('.denote-series')).toBeHidden();
+ await page.locator('#denote-toggle-list').click();
  await expect(page.locator('.denote-series')).toBeVisible();
  await expect(page.locator('.denote-series [aria-current=page]')).toContainText('Second');
+ await page.locator('#denote-toggle-list').click();
+ await expect(page.locator('#denote-toggle-table')).toBeEnabled();
+ await page.locator('#denote-toggle-table').click();
+ await expect(page.locator('#denote-toggle-list')).toBeDisabled();
+ await page.locator('#denote-toggle-table').click();
+ await expect(page.locator('#denote-toggle-list')).toBeEnabled();
  const srcHref=await page.locator('.denote-metadata a', {hasText:'src'}).getAttribute('href');
  expect(decodeURIComponent(srcHref)).toMatch(/\/src\/20261226T100002==7a2--second__work\.org$/);
  const srcResp=await page.request.get(origin+srcHref);

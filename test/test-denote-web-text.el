@@ -17,7 +17,10 @@
     (let* ((response (denote-web-text-browse
                       (webx-request-create :prefix "/notes")))
            (html (webx-response-body response)))
-      (should (string-search "101 notes; page 1" html))
+      (should (string-search "100 notes on this page (101 total; page 1 of 2)" html))
+      (should (string-search "class=\"denote-meta\"" html))
+      (should-not (string-search "<label for=\"webx-search\"" html))
+      (should (string-search "aria-label=\"Search\"" html))
       (should (string-search "/notes/browse?q=&amp;page=2" html))
       (should (string-search "/notes/read/000" html))
       (should-not (string-search "/notes/read/100" html)))

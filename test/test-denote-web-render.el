@@ -66,5 +66,35 @@
       (should (equal '("a" "b" "e" "d" "c") ids)))
     (should-not (denote-web-render-series "g"))))
 
+(ert-deftest denote-web-render-org-citation-drawer-extracted ()
+  (let* ((directory (make-temp-file "denote-web-citation-" t))
+         (denote-directory directory)
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-index--paths (make-hash-table :test #'equal))
+         (denote-web-index--sequences (make-hash-table :test #'equal))
+         (denote-web-render--cache (make-hash-table :test #'equal))
+         (file (expand-file-name "20261227T120000--citation.org" directory)))
+    (unwind-protect
+        (progn
+          (write-region
+           (concat "#+title: Citation note\n\n"
+                   ":CITATION:\n"
+                   ":author: Slavoj Zizek\n"
+                   ":cite-key: zizek2001\n"
+                   ":link: http://lacan.com/replenin.htm\n"
+                   ":END:\n\n"
+                   "Body text here.\n")
+           nil file nil 'silent)
+          (denote-web-index-build)
+          (let ((fm (denote-web-render-frontmatter "20261227T120000"))
+                (html (denote-web-render-note "20261227T120000" "/denote")))
+            (should (equal "citation" (plist-get fm :format)))
+            (should (string-search ":author: Slavoj Zizek" (plist-get fm :source)))
+            (should (string-search ":cite-key: zizek2001" (plist-get fm :source)))
+            (should (string-search "Body text here." html))
+            (should-not (string-search ":author:" html))
+            (should-not (string-search ":cite-key:" html))))
+      (delete-directory directory t))))
+
 (provide 'test-denote-web-render)
 ;;; test-denote-web-render.el ends here

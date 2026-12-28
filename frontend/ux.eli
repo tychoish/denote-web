@@ -171,7 +171,7 @@
             (currentWidth 340))
         (setq clampWidth
           (lambda (value)
-            (js-call (js* "Math") :max 220 (js-call (js* "Math") :min 600 value))))
+            (js-call (js* "Math") :max 260 (js-call (js* "Math") :min 600 value))))
         (setq applyWidth
           (lambda (value)
             (let ((next (funcall clampWidth value)))
@@ -184,7 +184,7 @@
           (try (setq stored (js-call (get win :localStorage) :getItem "denote-list-width")) (catch _error nil))
           (when stored
             (let ((parsed (js-call (js* "globalThis") :Number stored)))
-              (when (and parsed (> parsed 0))
+              (when (and (not (js-call globalThis.Number :isNaN parsed)) (> parsed 0))
                 (funcall applyWidth parsed)))))
         (when resizer
           (js-call resizer :addEventListener "keydown"

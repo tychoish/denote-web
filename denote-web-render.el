@@ -8,10 +8,22 @@
 (require 'url-util)
 (require 'denote-web-markdown)
 
+(defcustom denote-web-show-series 'when-tree-hidden
+  "When to display the series navigation section in the reader footer.
+`when-tree-hidden' hides the footer series while the tree sidebar is
+visible so the note list is not duplicated.  `always' shows it
+unconditionally, and `never' omits it."
+  :type '(choice (const :tag "When tree is hidden" when-tree-hidden)
+                 (const :tag "Always" always)
+                 (const :tag "Never" never))
+  :group 'denote-web)
+
 (defvar denote-web-render--cache (make-hash-table :test #'equal)
   "HTML cached by ID, path, mtime, size, and mount prefix.")
 (defvar denote-web-render--prefix ""
   "Mount prefix used during the current export.")
+(defvar denote-web-render--extracted-drawer-begins nil
+  "Buffer positions of leading Org drawers already moved to metadata.")
 
 (defun denote-web-render-resolve-target (target)
   "Resolve indexed ID, sequence, or legacy filename TARGET to an ID."
@@ -61,15 +73,75 @@
        (message "Denote web export fallback: %s" (error-message-string err))
        (concat "<pre>" (org-html-encode-plain-text original) "</pre>")))))
 
+(defun denote-web-render--metadata-drawer-p (drawer)
+  "Return non-nil when DRAWER is a metadata drawer suitable for extraction."
+  (let* ((name (upcase (or (org-element-property :drawer-name drawer) "")))
+         (cbegin (org-element-property :contents-begin drawer))
+         (cend (org-element-property :contents-end drawer)))
+    (and (not (equal name "LOGBOOK"))
+         (not (equal name "PROPERTIES"))
+         (or (equal name "CITATION")
+             (and cbegin cend (< cbegin cend)
+                  (let* ((raw (buffer-substring-no-properties cbegin cend))
+                         (lines (seq-filter
+                                 (lambda (line) (not (string-empty-p (string-trim line))))
+                                 (split-string raw "\n"))))
+                    (and lines
+                         (seq-every-p
+                          (lambda (line)
+                            (string-match-p "^[ \t]*:[A-Za-z][A-Za-z0-9_-]*:" line))
+                          lines))))))))
+
+(defun denote-web-render--org-frontmatter ()
+  "Read a leading metadata drawer in an Org buffer without modifying it.
+Skips leading Org keywords, comments, property drawers, and blank lines.
+Return a plist with :format, :source, and :begin, or nil when absent."
+  (save-excursion
+    (goto-char (point-min))
+    (catch 'done
+      (while (not (eobp))
+        (skip-chars-forward " \t\n\r")
+        (when (eobp) (throw 'done nil))
+        (let* ((el (org-element-at-point))
+               (type (org-element-type el)))
+          (cond
+           ((memq type '(keyword comment property-drawer))
+            (goto-char (org-element-property :end el)))
+           ((eq type 'drawer)
+            (when (denote-web-render--metadata-drawer-p el)
+              (let* ((name (downcase (org-element-property :drawer-name el)))
+                     (cbegin (org-element-property :contents-begin el))
+                     (cend (org-element-property :contents-end el))
+                     (source (if (and cbegin cend (< cbegin cend))
+                                 (string-trim-right
+                                  (buffer-substring-no-properties cbegin cend))
+                               "")))
+                (throw 'done
+                       (list :format name
+                             :source source
+                             :begin (org-element-property :begin el)))))
+            (throw 'done nil))
+           (t (throw 'done nil))))))))
+
 (defun denote-web-render-frontmatter (id)
-  "Return Markdown front matter for indexed ID, or nil for other notes."
+  "Return front matter or leading metadata drawer for indexed ID, or nil."
   (when-let* ((note (denote-web-index-get id))
               (path (plist-get note :path))
-              (markdown (member (downcase (or (file-name-extension path) "")) '("md" "markdown"))))
-    (with-temp-buffer
-      (insert-file-contents path)
-      (when-let* ((metadata (denote-web-render--markdown-frontmatter)))
-        (list :format (plist-get metadata :format) :source (plist-get metadata :source))))))
+              (ext (downcase (or (file-name-extension path) ""))))
+    (cond
+     ((member ext '("md" "markdown"))
+      (with-temp-buffer
+        (insert-file-contents path)
+        (when-let* ((metadata (denote-web-render--markdown-frontmatter)))
+          (list :format (plist-get metadata :format)
+                :source (plist-get metadata :source)))))
+     ((equal ext "org")
+      (with-temp-buffer
+        (insert-file-contents path)
+        (delay-mode-hooks (org-mode))
+        (when-let* ((metadata (denote-web-render--org-frontmatter)))
+          (list :format (plist-get metadata :format)
+                :source (plist-get metadata :source))))))))
 
 (defun denote-web-render-invalidate-cache (&rest _metadata)
   "Invalidate dependent rendered links after an index change."
@@ -93,6 +165,14 @@
                      (or (plist-get (denote-web-index-get id) :title) id)))))
     (org-html-link link description info)))
 
+(defun denote-web-render--drawer (drawer contents info)
+  "Suppress leading metadata DRAWER already moved to the metadata pane.
+Other drawers fall back to `org-html-drawer' with CONTENTS and INFO."
+  (if (memq (org-element-property :begin drawer)
+            denote-web-render--extracted-drawer-begins)
+      ""
+    (org-html-drawer drawer contents info)))
+
 (defun denote-web-render--org (prefix)
   "Export the current Org buffer with mount PREFIX and Babel disabled."
   (denote-web-render-setup)
@@ -109,8 +189,11 @@
              (setf (map-elt counts base) count)
              (org-entry-put nil "CUSTOM_ID"
                             (if (= count 1) base (format "%s-%s" base count))))))))
-    (org-export-as 'denote-web-html nil nil t
-                   '(:with-toc nil :section-numbers nil))))
+    (let* ((fm (denote-web-render--org-frontmatter))
+           (denote-web-render--extracted-drawer-begins
+            (when fm (list (plist-get fm :begin)))))
+      (org-export-as 'denote-web-html nil nil t
+                     '(:with-toc nil :section-numbers nil)))))
 
 (defun denote-web-render-note (id &optional prefix)
   "Return HTML for indexed ID under mount PREFIX, caching disk versions."
@@ -133,7 +216,8 @@
   "Register the private HTML backend idempotently."
   (unless (org-export-get-backend 'denote-web-html)
     (org-export-define-derived-backend 'denote-web-html 'html
-      :translate-alist '((link . denote-web-render--link)))))
+      :translate-alist '((link . denote-web-render--link)
+                         (drawer . denote-web-render--drawer)))))
 
 (defun denote-web-render-backlinks (id)
   "Return indexed notes linking to ID."
