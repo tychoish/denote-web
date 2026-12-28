@@ -3,13 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:eli": "eliscript-build --config eliscript.json && bun build assets/raw/*.mjs --outdir assets/dist --target browser --format esm --sourcemap=linked --entry-naming '[name].mjs'",
-    "check:eli": "eliscript-check --config eliscript.json",
     "test": "bun test test/frontend",
     "test:browser": "playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.1",
-    "eliscript": "0.1.6"
+    "@playwright/test": "^1.66.1"
   }
 }

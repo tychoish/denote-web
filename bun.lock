@@ -6,14 +6,11 @@
       "name": "denote-web-frontend",
       "devDependencies": {
         "@playwright/test": "^1.66.1",
-        "eliscript": "0.1.6",
       },
     },
   },
   "packages": {
     "@playwright/test": ["@playwright/test@1.66.1", "", { "dependencies": { "playwright": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA=="],
-
-    "eliscript": ["eliscript@0.1.6", "", { "bin": { "eliscript": "bootstrap/host/eliscript-cli.mjs", "eliscript-run": "bootstrap/host/eliscript-cli.mjs", "eliscript-eval": "bootstrap/host/eliscript-cli.mjs", "eliscript-test": "bootstrap/host/eliscript-cli.mjs", "eliscript-build": "bootstrap/host/eliscript-cli.mjs", "eliscript-check": "bootstrap/host/eliscript-cli.mjs", "eliscript-watch": "bootstrap/host/eliscript-cli.mjs", "eliscript-format": "bootstrap/host/eliscript-cli.mjs", "eliscript-compiler": "bootstrap/host/eliscript-cli.mjs" } }, "sha512-pOuA5bhvpyHOBdEAsWU68GczwXHZBnT/mJEJUHqkQgUXPTtxmf0T8iap/7acTEgFs1zyrBzQ0DvO69Kc1cCd8A=="],
 
     "playwright": ["playwright@1.66.1", "", { "dependencies": { "playwright-core": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw=="],
 
