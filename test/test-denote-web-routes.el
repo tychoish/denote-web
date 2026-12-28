@@ -158,5 +158,111 @@
       (should-not (string-search "data-webx-tab=\"search\"" html))
       (should-not (string-search "id=\"denote-search\"" html)))))
 
+(ert-deftest denote-web-routes-note-logs-telemetry-and-suppresses-webx-log ()
+  (let* ((directory (make-temp-file "denote-web-note-log-" t))
+         (path (expand-file-name "20261227T120000==7a--café.org" directory))
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-allow-mutations nil)
+         (denote-web-allow-repo-sync t)
+         (denote-web-include-unsequenced nil)
+         (logx-events nil)
+         (html "<p>café</p>")
+         (note (list :id "20261227T120000" :title "Café" :sequence "7a"
+                     :path path :tags '("notes")))
+         (other (list :id "20261227T120001" :title "Other" :sequence "7b"
+                      :path path :tags '("notes"))))
+    (unwind-protect
+        (progn
+          (write-region "#+title: Café\ncafé\n" nil path nil 'silent)
+          (setf (map-elt denote-web-index--ids "20261227T120000") note)
+          (cl-letf (((symbol-function 'logx--emit-event)
+                     (lambda (level cat msg _src data)
+                       (push (list :level level :cat cat :msg msg :data data)
+                             logx-events)))
+                    ((symbol-function 'denote-web-render-backlinks)
+                     (lambda (_id) (list other)))
+                    ((symbol-function 'denote-web-render-breadcrumbs)
+                     (lambda (_id) (list note other)))
+                    ((symbol-function 'denote-web-render-series)
+                     (lambda (_id) (list note other other)))
+                    ((symbol-function 'denote-web-render-frontmatter)
+                     (lambda (_id) '(:title "Café")))
+                    ((symbol-function 'denote-web-render-note)
+                     (lambda (_id _prefix) html)))
+            ;; 200 with :request-start set.
+            (let* ((req (webx-request-create
+                         :method 'GET
+                         :path "/api/notes/20261227T120000"
+                         :prefix "/denote"
+                         :query '(("view" . "full") ("hl" . "1"))
+                         :params '(("id" . "20261227T120000"))
+                         :state (list :request-id "req-uuid-1"
+                                      :request-start (- (float-time) 0.015))))
+                   (resp (denote-web-routes-note req))
+                   (event (car logx-events))
+                   (msg (plist-get event :msg))
+                   (data (plist-get event :data))
+                   (expected-payload (string-bytes (webx-response-body resp)))
+                   (expected-html (string-bytes (encode-coding-string html 'utf-8))))
+              (should (= 200 (webx-response-status resp)))
+              (should (eq t (plist-get (webx-request-state req) :suppress-log)))
+              (should (= 1 (length logx-events)))
+              (should (eq 'info (plist-get event :level)))
+              (should (eq 'denote-web (plist-get event :cat)))
+              (should (string-match-p
+                       (format "\\`Served note 20261227T120000 (dur:[0-9]+\\.[0-9]\\{2\\}ms size:%dB html:%dB backlinks:1 series:3 prefix:/denote repo_sync:true unsequenced:false query:view=full&hl=1)\\'"
+                               expected-payload expected-html)
+                       msg))
+              (should (equal "req-uuid-1" (plist-get data :request-id)))
+              (should (equal "20261227T120000" (plist-get data :note-id)))
+              (should (= 200 (plist-get data :status)))
+              (should (equal "/denote" (plist-get data :prefix)))
+              (should (numberp (plist-get data :duration_ms)))
+              (should (= expected-payload (plist-get data :payload_bytes)))
+              (should (= expected-html (plist-get data :html_bytes)))
+              (should (= 1 (plist-get data :backlinks)))
+              (should (= 2 (plist-get data :breadcrumbs)))
+              (should (= 3 (plist-get data :series)))
+              (should (eq :false (plist-get data :mutations)))
+              (should (eq t (plist-get data :repo_sync)))
+              (should (eq :false (plist-get data :include_unsequenced)))
+              (should (equal "view=full&hl=1" (plist-get data :query))))
+            ;; 200 without :request-start omits dur: from msg.
+            (let* ((req (webx-request-create
+                         :method 'GET
+                         :path "/api/notes/20261227T120000"
+                         :params '(("id" . "20261227T120000"))
+                         :state (list :request-id "req-uuid-2")))
+                   (resp (denote-web-routes-note req))
+                   (event (car logx-events))
+                   (msg (plist-get event :msg))
+                   (data (plist-get event :data)))
+              (should (= 200 (webx-response-status resp)))
+              (should (eq t (plist-get (webx-request-state req) :suppress-log)))
+              (should-not (string-search "dur:" msg))
+              (should-not (plist-get data :duration_ms)))
+            ;; 404 warns with id and dur, and does not suppress webx logging.
+            (let* ((req (webx-request-create
+                         :method 'GET
+                         :path "/api/notes/missing"
+                         :prefix "/denote"
+                         :params '(("id" . "missing"))
+                         :state (list :request-id "req-uuid-3"
+                                      :request-start (- (float-time) 0.005))))
+                   (resp (denote-web-routes-note req))
+                   (event (car logx-events))
+                   (msg (plist-get event :msg))
+                   (data (plist-get event :data)))
+              (should (= 404 (webx-response-status resp)))
+              (should-not (plist-get (webx-request-state req) :suppress-log))
+              (should (eq 'warn (plist-get event :level)))
+              (should (string-match-p
+                       "\\`Note not found missing (dur:[0-9]+\\.[0-9]\\{2\\}ms)\\'"
+                       msg))
+              (should (equal "missing" (plist-get data :note-id)))
+              (should (= 404 (plist-get data :status)))
+              (should (numberp (plist-get data :duration_ms))))))
+      (delete-directory directory t))))
+
 (provide 'test-denote-web-routes)
 ;;; test-denote-web-routes.el ends here

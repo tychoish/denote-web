@@ -15,6 +15,8 @@
 (defvar denote-web-allow-mutations)
 (defvar denote-web-allow-repo-sync)
 (defvar denote-web-include-unsequenced t)
+(declare-function webx-request-duration-ms "webx" (request))
+(declare-function webx-request-suppress-log "webx" (request))
 
 (defcustom denote-web-display-persistence 'both
   "Storage backend for header display controls mode.
@@ -127,25 +129,81 @@ Rejects traversal segments and path separators."
                      :includeUnsequenced (if denote-web-include-unsequenced t :false)
                      :notes (vconcat (seq-map #'denote-web-routes--public-note notes))))))
 
+(defun denote-web-routes--utf8-bytes (text)
+  "Return the UTF-8 byte length of TEXT."
+  (let ((str (or text "")))
+    (string-bytes
+     (if (multibyte-string-p str)
+         (encode-coding-string str 'utf-8)
+       str))))
+
 (defun denote-web-routes-note (request)
   "Return rendered content for the ID in REQUEST."
-  (let ((id (webx-request-param request "id"))
-        (req-id (plist-get (webx-request-state request) :request-id)))
+  (let* ((id (webx-request-param request "id"))
+         (req-id (plist-get (webx-request-state request) :request-id))
+         (prefix (webx-request-prefix request))
+         (query (webx-request-query request)))
     (if-let* ((note (denote-web-index-get id)))
-        (progn
-          (logx-info :cat 'denote-web :msg "Served note"
-                     :request-id req-id :note-id id :status 200)
-          (webx-json (list :note (denote-web-routes--public-note note)
-                           :backlinks (vconcat (seq-map #'denote-web-routes--public-note
-                                                        (denote-web-render-backlinks id)))
-                           :breadcrumbs (vconcat (seq-map #'denote-web-routes--public-note
-                                                          (denote-web-render-breadcrumbs id)))
-                           :series (vconcat (seq-map #'denote-web-routes--public-note
-                                                     (denote-web-render-series id)))
-                           :frontmatter (denote-web-render-frontmatter id)
-                           :html (denote-web-render-note id (webx-request-prefix request)))))
-      (logx-warn :cat 'denote-web :msg "Note not found"
-                 :request-id req-id :note-id id :status 404)
+        (let* ((backlinks (denote-web-render-backlinks id))
+               (breadcrumbs (denote-web-render-breadcrumbs id))
+               (series (denote-web-render-series id))
+               (frontmatter (denote-web-render-frontmatter id))
+               (html (denote-web-render-note id prefix))
+               (resp (webx-json
+                      (list :note (denote-web-routes--public-note note)
+                            :backlinks (vconcat (seq-map #'denote-web-routes--public-note backlinks))
+                            :breadcrumbs (vconcat (seq-map #'denote-web-routes--public-note breadcrumbs))
+                            :series (vconcat (seq-map #'denote-web-routes--public-note series))
+                            :frontmatter frontmatter
+                            :html html)))
+               (dur-ms (when (fboundp 'webx-request-duration-ms)
+                         (webx-request-duration-ms request)))
+               (payload-bytes (denote-web-routes--utf8-bytes (webx-response-body resp)))
+               (html-bytes (denote-web-routes--utf8-bytes html))
+               (backlink-count (length backlinks))
+               (breadcrumb-count (length breadcrumbs))
+               (series-count (length series))
+               (query-str (when query
+                            (mapconcat (lambda (pair)
+                                         (format "%s=%s" (car pair) (cdr pair)))
+                                       query "&")))
+               (details (delq nil
+                              (list (when (numberp dur-ms) (format "dur:%.2fms" dur-ms))
+                                    (format "size:%dB" payload-bytes)
+                                    (format "html:%dB" html-bytes)
+                                    (format "backlinks:%d" backlink-count)
+                                    (format "series:%d" series-count)
+                                    (when (and (stringp prefix) (not (string-empty-p prefix)))
+                                      (format "prefix:%s" prefix))
+                                    (when denote-web-allow-mutations "mutations:true")
+                                    (when denote-web-allow-repo-sync "repo_sync:true")
+                                    (unless denote-web-include-unsequenced "unsequenced:false")
+                                    (when query-str (format "query:%s" query-str)))))
+               (msg (format "Served note %s (%s)" id (mapconcat #'identity details " "))))
+          (when (fboundp 'webx-request-suppress-log)
+            (webx-request-suppress-log request))
+          (logx-info :cat 'denote-web :msg msg
+                     :request-id req-id :note-id id :status 200
+                     :prefix prefix
+                     :duration_ms dur-ms
+                     :payload_bytes payload-bytes
+                     :html_bytes html-bytes
+                     :backlinks backlink-count
+                     :breadcrumbs breadcrumb-count
+                     :series series-count
+                     :mutations (if denote-web-allow-mutations t :false)
+                     :repo_sync (if denote-web-allow-repo-sync t :false)
+                     :include_unsequenced (if denote-web-include-unsequenced t :false)
+                     :query query-str)
+          resp)
+      (let* ((dur-ms (when (fboundp 'webx-request-duration-ms)
+                       (webx-request-duration-ms request)))
+             (msg (if (numberp dur-ms)
+                      (format "Note not found %s (dur:%.2fms)" id dur-ms)
+                    (format "Note not found %s" id))))
+        (logx-warn :cat 'denote-web :msg msg
+                   :request-id req-id :note-id id :status 404
+                   :prefix prefix :duration_ms dur-ms))
       (webx-error 404 "Unknown note"))))
 
 (defun denote-web-routes-redirect (request)
