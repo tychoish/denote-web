@@ -16,14 +16,18 @@ test.afterAll(async()=>{if(proc&&proc.exitCode===null&&proc.signalCode===null){c
 test('desktop tree, filtering, table, reader, history and live websocket',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/');await expect(page.locator('#denote-tree details')).toHaveCount(5);await expect(page.locator('details[data-webx-collapse-id="20261226T100004"] summary button')).toHaveCount(0);
+ await page.locator('#denote-toggle-library').click();
  await page.locator('#denote-filter').fill('chld');await expect(page.locator('#denote-status')).toContainText('1 matching');await page.locator('#denote-filter').fill('');
+ await page.locator('#denote-toggle-library').click();
  const root=page.locator('details[data-webx-collapse-id="20261226T100000"]');await root.locator(':scope > summary').focus();await root.locator(':scope > summary').press('Space');await expect(root).not.toHaveAttribute('open');
  await page.reload();await expect(root).not.toHaveAttribute('open');await root.locator(':scope > summary').press('Space');
+ await page.locator('#denote-toggle-library').click();
  await page.locator('#denote-filter').fill('(and +work (not +done))');await expect(page.locator('#denote-status')).toContainText('3 matching');
+ await page.locator('#denote-toggle-library').click();
  await expect(page.locator('#denote-tree .dimmed')).toHaveCount(1);
  await page.getByRole('button',{name:'Table',exact:true}).click();await expect(page.locator('#denote-table tbody tr')).toHaveCount(3);
- await page.locator('#denote-filter').fill('');await expect(page.locator('#denote-table tbody tr')).toHaveCount(5);
- await page.getByLabel('id',{exact:true}).uncheck();await expect(page.locator('#denote-table th')).toHaveCount(3);
+ await page.locator('#denote-table .denote-table-search input').fill('');await expect(page.locator('#denote-table tbody tr')).toHaveCount(5);
+ await page.getByRole('group',{name:'Toggle columns'}).getByRole('button',{name:'id',exact:true}).click();await expect(page.locator('#denote-table th')).toHaveCount(3);
  await page.locator('#denote-table a').filter({hasText:'child'}).click();await expect(page.locator('#denote-reader')).toContainText('Child body');
  await page.getByRole('link',{name:'Root anchor',exact:true}).click();await expect(page).toHaveURL(/100000#anchor$/);await expect(page.locator('#anchor')).toBeVisible();await expect(page.locator('#denote-reader section')).toContainText(/child/i);
  await page.goBack();await expect(page.locator('#denote-reader')).toContainText('Child body');
@@ -31,7 +35,9 @@ test('desktop tree, filtering, table, reader, history and live websocket',async(
  const response=await page.request.post(base+'/api/notes/20261226T100001/rename',{data:{title:'Renamed child',sequence:'7a3'},headers:{Origin:new URL(base).origin}});expect(response.ok()).toBeTruthy();
  await expect(page.locator('#denote-reader > h1')).toContainText('Renamed child');
  const status=await page.request.get(base+'/api/repo/status');expect((await status.json()).available).toBe(true);
+ await page.locator('#denote-toggle-library').click();
  await page.getByRole('button',{name:'Sync repository',exact:true}).click();
+ await page.locator('#denote-toggle-library').click();
  await expect.poll(async()=>{const r=await page.request.get(base+'/api/repo/status');return (await r.json()).status;}).toBe('skipped');
  expect(errors).toEqual([]);
 });
@@ -47,6 +53,7 @@ test('mobile tabs, content search, subset, capture and origin rejection',async({
 
 test('subset back and forward preserve history',async({page})=>{
  await page.goto(base+'/tree/7a');await expect(page.locator('#denote-tree details')).toHaveCount(4);
+ await page.locator('#denote-toggle-library').click();
  const scope=page.locator('#denote-scope');await scope.fill('7a2');await scope.press('Tab');await expect(page).toHaveURL(/prefix=7a2$/);
  await scope.fill('7a');await scope.press('Tab');await expect(page).toHaveURL(/prefix=7a$/);
  const length=await page.evaluate(()=>history.length);
@@ -58,10 +65,12 @@ test('hybrid sidebars, universal search, structured metadata and offline cache',
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/');await expect(page.locator('#denote-cache-status')).toContainText('synced locally');
  const library=page.locator('#denote-toggle-library'), list=page.locator('#denote-toggle-list');
- await library.click();await expect(library).toHaveAttribute('aria-expanded','false');await expect(list).toHaveAttribute('aria-expanded','true');
+ await expect(library).toHaveAttribute('aria-expanded','false');await expect(list).toHaveAttribute('aria-expanded','true');
+ await library.click();await expect(library).toHaveAttribute('aria-expanded','true');
+ await library.click();await expect(library).toHaveAttribute('aria-expanded','false');
  await list.click();await expect(list).toHaveAttribute('aria-expanded','false');
  await page.reload();await expect(library).toHaveAttribute('aria-expanded','false');await expect(list).toHaveAttribute('aria-expanded','false');
- await library.click();await list.click();
+ await list.click();
  await page.locator('#denote-command-trigger').focus();await page.keyboard.press('Control+k');
  await expect(page.locator('#denote-palette')).toBeVisible();await page.locator('#denote-palette-query').fill('Child');
  await page.keyboard.press('Enter');await expect(page.locator('#denote-palette')).not.toBeVisible();
@@ -76,7 +85,7 @@ test('hybrid sidebars, universal search, structured metadata and offline cache',
  expect(fields).toContainEqual(['started','—']);expect(fields).toContainEqual(['finished','—']);
  await page.route('**/api/index.json',route=>route.abort());await page.reload();
  await expect(page.locator('#denote-cache-status')).toContainText('Offline');await expect(page.locator('#denote-tree details')).not.toHaveCount(0);
- await page.unroute('**/api/index.json');await page.locator('#denote-refresh').click();await expect(page.locator('#denote-cache-status')).toContainText('synced locally');
+ await page.unroute('**/api/index.json');await library.click();await page.locator('#denote-refresh').click();await expect(page.locator('#denote-cache-status')).toContainText('synced locally');
  expect(errors).toEqual([]);
 });
 
@@ -104,7 +113,7 @@ test('phone navigation is collapsible and has no keyboard hints',async({page})=>
  await library.click();await notes.click();await expect(page.locator('#denote-list-sidebar')).toBeVisible();
  await page.locator('#denote-tree a').filter({hasText:'Root'}).first().click();
  await expect(page.locator('.denote-reader-heading')).toBeFocused();await expect(notes).toHaveAttribute('aria-expanded','false');
- await library.click();await notes.click();
+ await notes.click();await library.click();
  const refreshed=page.waitForResponse(r=>r.url().includes('/api/notes/20261226T100000'));
  await page.locator('#denote-refresh').click();await refreshed;
  await expect(library).toHaveAttribute('aria-expanded','true');await expect(notes).toHaveAttribute('aria-expanded','true');
@@ -128,7 +137,7 @@ test('plain fallback reads like a manual without JavaScript',async({browser})=>{
 
 test('mobile menu defaults follow resizing until explicitly chosen',async({page})=>{
  await page.goto(base+'/');await expect(page.locator('#denote-cache-status')).toContainText('synced locally');
- const menu=page.locator('#denote-toggle-library');await expect(menu).toHaveAttribute('aria-expanded','true');
+ const menu=page.locator('#denote-toggle-list');await expect(menu).toHaveAttribute('aria-expanded','true');
  await page.setViewportSize({width:390,height:844});await expect(menu).toHaveAttribute('aria-expanded','false');
  await menu.click();await expect(menu).toHaveAttribute('aria-expanded','true');
  await page.setViewportSize({width:1280,height:800});await page.setViewportSize({width:390,height:844});
@@ -184,7 +193,12 @@ test('Source font stacks preserve serif nested prose and mono code without netwo
     await expect(page.locator(selector).first()).toHaveCSS('font-family',/Source Serif 4.*serif$/);
    }
    for(const selector of ['#font-probes code','#font-probes pre','.denote-metadata dd','.denote-sequence'])await expect(page.locator(selector).first()).toHaveCSS('font-family',/Source Code Pro.*monospace$/);
+   await expect(page.locator('#denote-filter')).toHaveCSS('font-family',/Source Serif 4.*serif$/);
+   await page.locator('#denote-display-trigger').click();
+   await page.locator('#denote-font-sans').click();
    await expect(page.locator('#denote-filter')).toHaveCSS('font-family',/Source Sans 3.*sans-serif$/);
+   await page.locator('#denote-font-serif').click();
+   await page.locator('#denote-display-trigger').click();
    // CSS family names can look correct while inheritance renders another face.
    const session=await context.newCDPSession(page);await session.send('DOM.enable');await session.send('CSS.enable');
    const {root}=await session.send('DOM.getDocument');const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#font-probes p'});

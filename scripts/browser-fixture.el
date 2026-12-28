@@ -15,6 +15,7 @@
 (require 'webx-view)
 (require 'magit-dash)
 (setq denote-directory (getenv "DENOTE_WEB_TEST_DIRECTORY"))
+(setq denote-web-cache-directory nil)
 (setq denote-web-allow-mutations t)
 (setq denote-web-allow-repo-sync t)
 (setq magit-dash-repo-list
