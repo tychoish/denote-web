@@ -13,10 +13,22 @@
 (require 'denote-web-index)
 (require 'denote-web-render)
 
+(declare-function sprite-worker-run-async "sprite-worker"
+                  (form callback &key name directory load-path replace-load-path
+                        require bindings input timeout max-output-bytes
+                        catch-errors inhibit-local-variables on-cancel))
+(declare-function sprite-worker-cancel "sprite-worker" (job))
+
 (defcustom denote-web-cache-directory
   (expand-file-name "denote-web-cache" user-emacs-directory)
   "Directory for persistent render cache files, or nil to disable persistence."
   :type '(choice (const :tag "Disable" nil) directory)
+  :group 'denote-web)
+
+(defcustom denote-web-cache-use-sprite t
+  "When non-nil, run warm-up workers via `sprite-worker-run-async'.
+Falls back to `make-process' when `sprite-worker' is unavailable."
+  :type 'boolean
   :group 'denote-web)
 
 (defcustom denote-web-warmup-workers 4
@@ -25,7 +37,7 @@
   :group 'denote-web)
 
 (defvar denote-web-cache--active-workers nil
-  "List of currently running warm-up worker processes.")
+  "List of currently running warm-up worker processes or sprite jobs.")
 
 (defun denote-web-cache--file (&optional directory)
   "Return the cache file path inside DIRECTORY."
@@ -111,10 +123,10 @@ Returns the number of loaded entries."
        (and key (not (equal key (car cached))))))
    (map-values denote-web-index--ids)))
 
-(defun denote-web-cache--merge-shard (shard-path)
-  "Merge rendered cache entries from SHARD-PATH into `denote-web-render--cache'."
-  (let ((data (denote-web-cache--read-sexp shard-path))
-        (merged 0))
+(defun denote-web-cache--merge-entries (data)
+  "Merge alist DATA of (ID KEY . HTML) entries into `denote-web-render--cache'.
+Returns the number of merged entries."
+  (let ((merged 0))
     (when (listp data)
       (dolist (pair data)
         (when (and (consp pair) (stringp (car pair))
@@ -123,16 +135,134 @@ Returns the number of loaded entries."
           (setq merged (1+ merged)))))
     merged))
 
+(defun denote-web-cache--merge-shard (shard-path)
+  "Merge rendered cache entries from SHARD-PATH into `denote-web-render--cache'."
+  (denote-web-cache--merge-entries (denote-web-cache--read-sexp shard-path)))
+
 (defun denote-web-cache-stop-workers ()
-  "Terminate any active warm-up worker processes."
-  (dolist (proc denote-web-cache--active-workers)
-    (when (process-live-p proc)
-      (delete-process proc)))
+  "Terminate any active warm-up worker processes or sprite jobs."
+  (dolist (worker denote-web-cache--active-workers)
+    (cond
+     ((processp worker)
+      (when (process-live-p worker)
+        (delete-process worker)))
+     ((fboundp 'sprite-worker-cancel)
+      (ignore-errors (sprite-worker-cancel worker)))))
   (setq denote-web-cache--active-workers nil))
+
+(defun denote-web-cache--load-dirs ()
+  "Return unique existing directories needed by warm-up workers."
+  (delete-dups
+   (seq-filter (lambda (dir) (and (stringp dir) (file-directory-p dir)))
+               (mapcar (lambda (lib)
+                         (when-let* ((path (locate-library lib)))
+                           (file-name-directory path)))
+                       '("denote-web-render" "webx-dom" "commonmark-gfm"
+                         "modus-themes" "denote" "denote-sequence")))))
+
+(defun denote-web-cache--render-loop-form (entries-sym mount)
+  "Build an isolated Elisp form rendering ENTRIES-SYM under MOUNT."
+  `(let ((out nil))
+     (dolist (entry ,entries-sym)
+       (pcase-let ((`(,id ,path ,key) entry))
+         (when (and path (file-readable-p path))
+           (condition-case nil
+               (with-temp-buffer
+                 (insert-file-contents path)
+                 (let ((html (denote-web-render--export-buffer path ,mount)))
+                   (push (cons id (cons key html)) out)))
+             (error nil)))))
+     out))
+
+(defun denote-web-cache--spawn-sprite-worker (entries mount load-dirs finish-fn)
+  "Run warm-up ENTRIES for MOUNT via `sprite-worker-run-async'.
+LOAD-DIRS are passed to the child `load-path'.  Calls FINISH-FN with the
+number of merged entries when the worker settles."
+  (let (job settled)
+    (setq job
+          (sprite-worker-run-async
+           `(progn
+              (require 'package)
+              (package-initialize)
+              (require 'denote-web-render)
+              ,(denote-web-cache--render-loop-form 'input mount))
+           (lambda (outcome)
+             (setq settled t)
+             (setq denote-web-cache--active-workers
+                   (delq job denote-web-cache--active-workers))
+             (let ((merged (if (eq (plist-get outcome :status) 'ok)
+                               (denote-web-cache--merge-entries
+                                (plist-get outcome :value))
+                             (message "Denote web: sprite warm-up worker failed: %s"
+                                      (or (plist-get outcome :error)
+                                          (plist-get outcome :kind)))
+                             0)))
+               (funcall finish-fn merged)))
+           :name "denote-web-warm-worker"
+           :load-path load-dirs
+           :input entries
+           :timeout 120
+           :catch-errors t
+           :on-cancel (lambda ()
+                        (setq settled t)
+                        (setq denote-web-cache--active-workers
+                              (delq job denote-web-cache--active-workers)))))
+    (unless settled
+      (push job denote-web-cache--active-workers))
+    job))
+
+(defun denote-web-cache--spawn-process-worker (entries mount load-dirs finish-fn)
+  "Run warm-up ENTRIES for MOUNT in a fallback `make-process' worker.
+LOAD-DIRS are added to child `load-path'.  Calls FINISH-FN with the
+number of merged entries when the process finishes."
+  (let* ((emacs-bin (expand-file-name invocation-name invocation-directory))
+         (spec-file (make-temp-file "denote-web-warm-spec-" nil ".eld"))
+         (out-file (make-temp-file "denote-web-warm-out-" nil ".eld"))
+         (script-file (make-temp-file "denote-web-warm-run-" nil ".el")))
+    (denote-web-cache--write-sexp spec-file entries)
+    (with-temp-file script-file
+      (prin1
+       `(progn
+          (require 'package)
+          (package-initialize)
+          (dolist (d ',load-dirs)
+            (when (and (stringp d) (file-directory-p d))
+              (add-to-list 'load-path d)))
+          (require 'denote-web-render)
+          (let* ((spec (with-temp-buffer
+                         (insert-file-contents ,spec-file)
+                         (read (current-buffer))))
+                 (out ,(denote-web-cache--render-loop-form 'spec mount)))
+            (with-temp-file ,out-file
+              (let ((print-length nil) (print-level nil) (print-circle nil))
+                (prin1 out (current-buffer))))))
+       (current-buffer)))
+    (let ((proc (make-process
+                 :name "denote-web-warm-worker"
+                 :buffer nil
+                 :noquery t
+                 :command (list emacs-bin "-Q" "--batch" "-l" script-file)
+                 :sentinel
+                 (lambda (process _event)
+                   (when (memq (process-status process) '(exit signal))
+                     (setq denote-web-cache--active-workers
+                           (delq process denote-web-cache--active-workers))
+                     (let ((merged 0))
+                       (unwind-protect
+                           (when (zerop (process-exit-status process))
+                             (setq merged (denote-web-cache--merge-shard out-file)))
+                         (ignore-errors (delete-file spec-file))
+                         (ignore-errors (delete-file out-file))
+                         (ignore-errors (delete-file script-file)))
+                       (funcall finish-fn merged)))))))
+      (push proc denote-web-cache--active-workers)
+      proc)))
 
 ;;;###autoload
 (defun denote-web-cache-warmup (&optional prefix on-complete)
   "Warm missing/stale render cache entries in parallel worker processes.
+Uses `sprite-worker-run-async' when available and `denote-web-cache-use-sprite'
+is non-nil; falls back to `make-process' otherwise.
 PREFIX defaults to `denote-web-prefix' or \"/denote\".  Calls ON-COMPLETE
 with the total number of merged entries once all workers finish."
   (interactive)
@@ -145,74 +275,28 @@ with the total number of merged entries once all workers finish."
           0)
       (let* ((shards (denote-web-cache--partition stale denote-web-warmup-workers))
              (remaining (length shards))
-             (emacs-bin (expand-file-name invocation-name invocation-directory))
-             (load-dirs (seq-filter #'stringp
-                                    (list (file-name-directory (or (locate-library "denote-web-render") ""))
-                                          (file-name-directory (or (locate-library "webx-dom") ""))
-                                          (file-name-directory (or (locate-library "commonmark-gfm") ""))
-                                          (file-name-directory (or (locate-library "modus-themes") ""))
-                                          (file-name-directory (or (locate-library "denote") ""))
-                                          (file-name-directory (or (locate-library "denote-sequence") ""))))))
+             (load-dirs (denote-web-cache--load-dirs))
+             (use-sprite (and denote-web-cache-use-sprite
+                              (fboundp 'sprite-worker-run-async)))
+             (finish (lambda (merged)
+                       (setq total-merged (+ total-merged merged))
+                       (setq remaining (1- remaining))
+                       (when (zerop remaining)
+                         (denote-web-cache-save)
+                         (message "Denote web: warm-up complete (%d note(s) cached across %d worker(s))"
+                                  total-merged (length shards))
+                         (when on-complete (funcall on-complete total-merged))))))
+        (unless use-sprite
+          (message "Denote web: sprite-worker unavailable; warming cache with make-process"))
         (dolist (notes shards)
-          (let* ((spec-file (make-temp-file "denote-web-warm-spec-" nil ".eld"))
-                 (out-file (make-temp-file "denote-web-warm-out-" nil ".eld"))
-                 (script-file (make-temp-file "denote-web-warm-run-" nil ".el"))
-                 (entries (seq-map (lambda (n)
-                                     (list (plist-get n :id)
-                                           (plist-get n :path)
-                                           (denote-web-cache--note-key n mount)))
-                                   notes)))
-            (denote-web-cache--write-sexp spec-file entries)
-            (with-temp-file script-file
-              (prin1
-               `(progn
-                  (require 'package)
-                  (package-initialize)
-                  (dolist (d ',(delete-dups load-dirs))
-                    (when (and (stringp d) (file-directory-p d))
-                      (add-to-list 'load-path d)))
-                  (require 'denote-web-render)
-                  (let ((spec (with-temp-buffer
-                                (insert-file-contents ,spec-file)
-                                (read (current-buffer))))
-                        (out nil))
-                    (dolist (entry spec)
-                      (pcase-let ((`(,id ,path ,key) entry))
-                        (when (and path (file-readable-p path))
-                          (condition-case nil
-                              (with-temp-buffer
-                                (insert-file-contents path)
-                                (let ((html (denote-web-render--export-buffer path ,mount)))
-                                  (push (cons id (cons key html)) out)))
-                            (error nil)))))
-                    (with-temp-file ,out-file
-                      (let ((print-length nil) (print-level nil) (print-circle nil))
-                        (prin1 out (current-buffer))))))
-               (current-buffer)))
-            (let ((proc (make-process
-                         :name "denote-web-warm-worker"
-                         :buffer nil
-                         :noquery t
-                         :command (list emacs-bin "-Q" "--batch" "-l" script-file)
-                         :sentinel
-                         (lambda (process _event)
-                           (when (memq (process-status process) '(exit signal))
-                             (setq denote-web-cache--active-workers
-                                   (delq process denote-web-cache--active-workers))
-                             (unwind-protect
-                                 (when (zerop (process-exit-status process))
-                                   (setq total-merged
-                                         (+ total-merged (denote-web-cache--merge-shard out-file))))
-                               (ignore-errors (delete-file spec-file))
-                               (ignore-errors (delete-file out-file))
-                               (ignore-errors (delete-file script-file)))
-                             (setq remaining (1- remaining))
-                             (when (zerop remaining)
-                               (denote-web-cache-save)
-                               (message "Denote web: warm-up complete (%d note(s) cached across %d worker(s))"
-                                        total-merged (length shards))
-                               (when on-complete (funcall on-complete total-merged))))))))
-              (push proc denote-web-cache--active-workers))))
+          (let ((entries (seq-map (lambda (n)
+                                    (list (plist-get n :id)
+                                          (plist-get n :path)
+                                          (denote-web-cache--note-key n mount)))
+                                  notes)))
+            (if use-sprite
+                (denote-web-cache--spawn-sprite-worker entries mount load-dirs finish)
+              (denote-web-cache--spawn-process-worker entries mount load-dirs finish))))
         (length shards)))))
 
 (provide 'denote-web-cache)

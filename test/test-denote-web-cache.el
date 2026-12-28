@@ -43,5 +43,46 @@
     (should-not (denote-web-cache-save nil))
     (should (= 0 (denote-web-cache-load nil)))))
 
+(ert-deftest denote-web-cache-warmup-uses-sprite-worker-when-available ()
+  (let* ((dir (make-temp-file "denote-web-cache-sprite-" t))
+         (note-path (expand-file-name "20261227T110000--sprite.org" dir))
+         (denote-web-cache-directory dir)
+         (denote-web-cache-use-sprite t)
+         (denote-web-render--cache (make-hash-table :test #'equal))
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-cache--active-workers nil)
+         (captured-input nil)
+         (completed nil)
+         (cancelled nil))
+    (unwind-protect
+        (progn
+          (write-region "hello" nil note-path nil 'silent)
+          (setf (map-elt denote-web-index--ids "20261227T110000")
+                (list :id "20261227T110000" :path note-path))
+          (cl-letf (((symbol-function 'sprite-worker-run-async)
+                     (lambda (_form cb &rest args)
+                       (setq captured-input (plist-get args :input))
+                       (let* ((entry (car captured-input))
+                              (id (nth 0 entry))
+                              (key (nth 2 entry)))
+                         (funcall cb (list :status 'ok
+                                           :value (list (cons id (cons key "<p>Warm</p>")))))
+                         'fake-job)))
+                    ((symbol-function 'sprite-worker-cancel)
+                     (lambda (job) (push job cancelled))))
+            (should (= 1 (denote-web-cache-warmup
+                          "/denote" (lambda (n) (setq completed n)))))
+            (should (= 1 completed))
+            (should-not denote-web-cache--active-workers)
+            (should (= 1 (length captured-input)))
+            (should (equal "<p>Warm</p>"
+                           (cdr (map-elt denote-web-render--cache "20261227T110000"))))
+            (should (file-exists-p (expand-file-name "render-cache.eld" dir)))
+            (setq denote-web-cache--active-workers '(live-job))
+            (denote-web-cache-stop-workers)
+            (should (equal '(live-job) cancelled))
+            (should-not denote-web-cache--active-workers)))
+      (delete-directory dir t))))
+
 (provide 'test-denote-web-cache)
 ;;; test-denote-web-cache.el ends here
