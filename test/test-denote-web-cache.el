@@ -43,11 +43,10 @@
     (should-not (denote-web-cache-save nil))
     (should (= 0 (denote-web-cache-load nil)))))
 
-(ert-deftest denote-web-cache-warmup-uses-sprite-worker-when-available ()
+(ert-deftest denote-web-cache-warmup-uses-sprite-worker ()
   (let* ((dir (make-temp-file "denote-web-cache-sprite-" t))
          (note-path (expand-file-name "20261227T110000--sprite.org" dir))
          (denote-web-cache-directory dir)
-         (denote-web-cache-use-sprite t)
          (denote-web-render--cache (make-hash-table :test #'equal))
          (denote-web-index--ids (make-hash-table :test #'equal))
          (denote-web-cache--active-workers nil)

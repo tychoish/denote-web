@@ -34,7 +34,7 @@ jobs:
         uses: tychoish/elisp-ci@main
         with:
           elpaish: true
-          dependencies: magit-dash commonmark-gfm
+          dependencies: magit-dash commonmark-gfm sprite
 
   frontend:
     runs-on: ubuntu-latest
