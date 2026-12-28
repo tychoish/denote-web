@@ -47,11 +47,20 @@
     (cons (car items)
           (seq-mapcat (lambda (item) (list separator item)) (cdr items)))))
 
+(defun denote-web-text--src-link (prefix filename)
+  "Build a compact raw-source link for FILENAME under PREFIX."
+  `(a ((href . ,(concat prefix "/src/" (url-hexify-string filename)))
+       (title . ,filename))
+      "src"))
+
 (defun denote-web-text--note-meta (note prefix)
   "Build a metadata paragraph with linked sequence and tags for NOTE under PREFIX."
   (let* ((seq (plist-get note :sequence))
          (has-seq (and (stringp seq) (not (string-empty-p seq))))
          (tags (plist-get note :tags))
+         (path (plist-get note :path))
+         (filename (when (and (stringp path) (not (string-empty-p path)))
+                     (file-name-nondirectory path)))
          (parts (delq nil
                       (list (when has-seq
                               (cons "seq: " (list (denote-web-text--seq-link prefix seq))))
@@ -60,7 +69,9 @@
                                     (denote-web-text--interleave
                                      ", "
                                      (seq-map (lambda (tag) (denote-web-text--tag-link prefix tag))
-                                              tags))))))))
+                                              tags))))
+                            (when filename
+                              (list (denote-web-text--src-link prefix filename)))))))
     (when parts
       `(p nil ,@(denote-web-text--interleave
                  " · "
@@ -224,6 +235,28 @@ When ROUTE-TAG is non-nil, render as the `/tags/:tag' listing page."
                           ,(format " (%d)" (map-elt counts tag))))
                    tags)))))))))
 
+(defun denote-web-text--series (series current-id prefix)
+  "Build a series navigation section for SERIES highlighting CURRENT-ID."
+  (when series
+    `(section ((class . "denote-series") (aria-label . "Series"))
+              (h2 nil "Series")
+              (ol nil
+                  ,@(seq-map
+                     (lambda (entry)
+                       (let* ((eid (plist-get entry :id))
+                              (seq (or (plist-get entry :sequence) ""))
+                              (title (or (plist-get entry :title) eid))
+                              (label (if (string-empty-p seq)
+                                         title
+                                       (concat seq " " title))))
+                         (if (equal eid current-id)
+                             `(li nil (span ((aria-current . "page")) ,label))
+                           `(li nil
+                                (a ((href . ,(concat prefix "/read/"
+                                                     (url-hexify-string eid))))
+                                   ,label)))))
+                     series)))))
+
 (defun denote-web-text-note (request)
   "Render the note identified by REQUEST as a standalone reading page."
   (let* ((id (webx-request-param request "id"))
@@ -233,6 +266,7 @@ When ROUTE-TAG is non-nil, render as the `/tags/:tag' listing page."
         (webx-error 404 "Unknown note")
       (let* ((html (denote-web-render-note id prefix))
              (frontmatter (denote-web-render-frontmatter id))
+             (series (denote-web-render-series id))
              (meta (denote-web-text--note-meta note prefix))
              (document (with-temp-buffer
                          (insert html)
@@ -253,7 +287,8 @@ When ROUTE-TAG is non-nil, render as the `/tags/:tag' listing page."
                     (list (webx-dom-disclosure
                            (concat "Front matter · " (upcase (plist-get frontmatter :format)))
                            `(pre nil ,(plist-get frontmatter :source)) :open t)))
-                  (dom-children body))))))))
+                  (dom-children body)
+                  (when series (list (denote-web-text--series series id prefix))))))))))
 
 (provide 'denote-web-text)
 ;;; denote-web-text.el ends here

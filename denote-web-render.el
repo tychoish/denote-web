@@ -154,5 +154,43 @@
              (denote-web-index-prefix-p (plist-get ancestor :sequence) signature)))
       (map-values denote-web-index--ids)))))
 
+(defun denote-web-render--sequence-less-p (a b)
+  "Compare sequence strings A and B naturally by component."
+  (let ((pa (denote-sequence-split (or a "")))
+        (pb (denote-sequence-split (or b ""))))
+    (while (and pa pb (equal (car pa) (car pb)))
+      (setq pa (cdr pa)
+            pb (cdr pb)))
+    (cond
+     ((and (null pa) (null pb)) nil)
+     ((null pa) t)
+     ((null pb) nil)
+     ((and (string-match-p "\\`[0-9]+\\'" (car pa))
+           (string-match-p "\\`[0-9]+\\'" (car pb)))
+      (< (string-to-number (car pa)) (string-to-number (car pb))))
+     (t (string-lessp (car pa) (car pb))))))
+
+(defun denote-web-render-series (id)
+  "Return indexed notes in the same sequence family as ID, sorted naturally.
+Uses component boundary matching so e.g. 7a1 never matches 7a10."
+  (when-let* ((note (denote-web-index-get id))
+              (signature (plist-get note :sequence))
+              ((and (stringp signature) (not (string-empty-p signature))))
+              (root (car (denote-sequence-split signature))))
+    (sort
+     (seq-filter
+      (lambda (candidate)
+        (let ((cand-sig (plist-get candidate :sequence)))
+          (and (stringp cand-sig)
+               (not (string-empty-p cand-sig))
+               (denote-web-index-prefix-p root cand-sig))))
+      (map-values denote-web-index--ids))
+     (lambda (left right)
+       (let ((ls (plist-get left :sequence))
+             (rs (plist-get right :sequence)))
+         (if (equal ls rs)
+             (string-lessp (plist-get left :id) (plist-get right :id))
+           (denote-web-render--sequence-less-p ls rs)))))))
+
 (provide 'denote-web-render)
 ;;; denote-web-render.el ends here

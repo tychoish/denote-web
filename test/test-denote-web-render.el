@@ -51,5 +51,20 @@
     (let ((html (denote-web-render--org "")))
       (should (string-match-p "heading-[a-f0-9]+-2" html)))))
 
+(ert-deftest denote-web-render-series-orders-naturally-and-isolates-boundaries ()
+  (let ((denote-web-index--ids (make-hash-table :test #'equal)))
+    (dolist (note '((:id "a" :title "Root" :sequence "7")
+                    (:id "b" :title "Branch A" :sequence "7a")
+                    (:id "c" :title "Item 10" :sequence "7a10")
+                    (:id "d" :title "Item 2" :sequence "7a2")
+                    (:id "e" :title "Item 1" :sequence "7a1")
+                    (:id "f" :title "Other 70" :sequence "70")
+                    (:id "g" :title "Unseq" :sequence "")))
+      (setf (map-elt denote-web-index--ids (plist-get note :id)) note))
+    (let ((ids (mapcar (lambda (n) (plist-get n :id))
+                       (denote-web-render-series "e"))))
+      (should (equal '("a" "b" "e" "d" "c") ids)))
+    (should-not (denote-web-render-series "g"))))
+
 (provide 'test-denote-web-render)
 ;;; test-denote-web-render.el ends here
