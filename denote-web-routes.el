@@ -11,9 +11,66 @@
 (require 'dom)
 (require 'denote-web-sync)
 (require 'denote-web-mutate)
+(require 'logx)
 (defvar denote-web-allow-mutations)
 (defvar denote-web-allow-repo-sync)
 (defvar denote-web-include-unsequenced t)
+
+(defcustom denote-web-display-persistence 'both
+  "Storage backend for header display controls mode.
+Supports `cookie' (zero-FOUC initial HTML paint), `local-storage',
+or `both'."
+  :type '(choice (const :tag "Cookie and localStorage" both)
+                 (const :tag "Cookie only" cookie)
+                 (const :tag "localStorage only" local-storage))
+  :group 'denote-web)
+
+(defun denote-web-routes--cookie-value (request name)
+  "Return cookie NAME from REQUEST's Cookie header, or nil."
+  (when-let* ((header (and request (webx-request-header request "Cookie")))
+              (parts (split-string header ";" t "[ \t]+")))
+    (seq-some (lambda (part)
+                (when-let* ((pos (string-search "=" part))
+                            ((string= (substring part 0 pos) name)))
+                  (substring part (1+ pos))))
+              parts)))
+
+(defun denote-web-routes--controls-display (request)
+  "Return initial `data-controls-display' value for REQUEST."
+  (let ((raw (when (memq denote-web-display-persistence '(cookie both))
+               (denote-web-routes--cookie-value request "denote-controls-display"))))
+    (if (member raw '("icons" "labels" "both")) raw "both")))
+
+(defun denote-web-routes--find-by-filename (filename)
+  "Look up an indexed note strictly matching exact basename FILENAME.
+Rejects traversal segments and path separators."
+  (when (and (stringp filename)
+             (not (string-empty-p filename))
+             (not (string-match-p "[/\\\\]" filename))
+             (not (string-search ".." filename)))
+    (seq-find (lambda (note)
+                (when-let* ((path (plist-get note :path)))
+                  (equal filename (file-name-nondirectory path))))
+              (map-values denote-web-index--ids))))
+
+(defun denote-web-routes-source (request)
+  "Serve raw source text for indexed filename in REQUEST as text/plain."
+  (let* ((filename (webx-request-param request "filename"))
+         (req-id (plist-get (webx-request-state request) :request-id))
+         (note (denote-web-routes--find-by-filename filename))
+         (path (and note (plist-get note :path))))
+    (if (and path (file-readable-p path))
+        (progn
+          (logx-info :cat 'denote-web :msg "Served raw source"
+                     :request-id req-id :filename filename :status 200)
+          (webx-response-create
+           :status 200
+           :headers '(("Content-Type" . "text/plain; charset=utf-8")
+                      ("X-Content-Type-Options" . "nosniff"))
+           :file path))
+      (logx-warn :cat 'denote-web :msg "Source note not found"
+                 :request-id req-id :filename filename :status 404)
+      (webx-error 404 "Unknown note source"))))
 
 (defun denote-web-routes--public-note (note)
   "Convert indexed NOTE to a JSON-safe public representation."
@@ -72,15 +129,23 @@
 
 (defun denote-web-routes-note (request)
   "Return rendered content for the ID in REQUEST."
-  (let ((id (webx-request-param request "id")))
+  (let ((id (webx-request-param request "id"))
+        (req-id (plist-get (webx-request-state request) :request-id)))
     (if-let* ((note (denote-web-index-get id)))
-        (webx-json (list :note (denote-web-routes--public-note note)
-                         :backlinks (vconcat (seq-map #'denote-web-routes--public-note
-                                                   (denote-web-render-backlinks id)))
-                         :breadcrumbs (vconcat (seq-map #'denote-web-routes--public-note
-                                                      (denote-web-render-breadcrumbs id)))
-                         :frontmatter (denote-web-render-frontmatter id)
-                         :html (denote-web-render-note id (webx-request-prefix request))))
+        (progn
+          (logx-info :cat 'denote-web :msg "Served note"
+                     :request-id req-id :note-id id :status 200)
+          (webx-json (list :note (denote-web-routes--public-note note)
+                           :backlinks (vconcat (seq-map #'denote-web-routes--public-note
+                                                        (denote-web-render-backlinks id)))
+                           :breadcrumbs (vconcat (seq-map #'denote-web-routes--public-note
+                                                          (denote-web-render-breadcrumbs id)))
+                           :series (vconcat (seq-map #'denote-web-routes--public-note
+                                                     (denote-web-render-series id)))
+                           :frontmatter (denote-web-render-frontmatter id)
+                           :html (denote-web-render-note id (webx-request-prefix request)))))
+      (logx-warn :cat 'denote-web :msg "Note not found"
+                 :request-id req-id :note-id id :status 404)
       (webx-error 404 "Unknown note"))))
 
 (defun denote-web-routes-redirect (request)
@@ -98,7 +163,9 @@
   (let* ((prefix (webx-request-prefix request))
          (id (webx-request-param request "id"))
          (scope (or (webx-request-param request "seq")
-                    (webx-request-query-param request "prefix") "")))
+                    (webx-request-query-param request "prefix") ""))
+         (controls-display (denote-web-routes--controls-display request))
+         (display-persistence (symbol-name denote-web-display-persistence)))
     (if (and id (not (denote-web-index-get id)))
         (webx-error 404 "Unknown note")
       (webx-html
@@ -111,7 +178,9 @@
          :body
          `(div ((id . "denote-app") (data-prefix . ,prefix) (data-scope . ,scope)
                 (data-note-id . ,(or id "")) (data-tab . ,(if id "reader" "tree"))
-                (data-library-collapsed . "true"))
+                (data-library-collapsed . "true")
+                (data-controls-display . ,controls-display)
+                (data-display-persistence . ,display-persistence))
                (noscript nil
                          (p nil (a ((href . ,(concat prefix "/browse")))
                                    "Browse the plain note index")))
@@ -124,9 +193,14 @@
                             (div ((class . "denote-sidebar-controls"))
                                  (button ((id . "denote-toggle-library") (type . "button")
                                           (aria-expanded . "false") (aria-controls . "denote-library")
-                                          (aria-label . "Library") (title . "Open library filters"))
+                                          (aria-label . "Filter") (title . "Open filters"))
                                          (span ((class . "denote-icon") (aria-hidden . "true")) "◧")
-                                         (span ((class . "denote-btn-label")) "Library"))
+                                         (span ((class . "denote-btn-label")) "Filter"))
+                                 (button ((id . "denote-toggle-table") (type . "button")
+                                          (aria-pressed . "false") (aria-controls . "denote-table")
+                                          (aria-label . "Table") (title . "Toggle table view"))
+                                         (span ((class . "denote-icon") (aria-hidden . "true")) "▤")
+                                         (span ((class . "denote-btn-label")) "Table"))
                                  (button ((id . "denote-toggle-list") (type . "button")
                                           (aria-expanded . "true") (aria-controls . "denote-list-sidebar")
                                           (aria-label . "Notes") (title . "Toggle notes list"))
@@ -171,16 +245,39 @@
                                                              (role . "menuitemradio")
                                                              (data-font-choice . "sans")
                                                              (aria-checked . "false")
-                                                             (aria-pressed . "false")) "Sans")))))))
+                                                             (aria-pressed . "false")) "Sans")))
+                                          (div ((class . "denote-display-group") (role . "group")
+                                                (aria-label . "Controls"))
+                                               (span ((class . "denote-display-heading")) "Controls")
+                                               (div ((class . "denote-display-options denote-display-options--three"))
+                                                    (button ((id . "denote-controls-icons") (type . "button")
+                                                             (role . "menuitemradio")
+                                                             (data-controls-choice . "icons")
+                                                             (aria-checked . ,(if (string= controls-display "icons") "true" "false"))) "Icons")
+                                                    (button ((id . "denote-controls-labels") (type . "button")
+                                                             (role . "menuitemradio")
+                                                             (data-controls-choice . "labels")
+                                                             (aria-checked . ,(if (string= controls-display "labels") "true" "false"))) "Labels")
+                                                    (button ((id . "denote-controls-both") (type . "button")
+                                                             (role . "menuitemradio")
+                                                             (data-controls-choice . "both")
+                                                             (aria-checked . ,(if (string= controls-display "both") "true" "false"))) "Both")))))))
                (aside ((id . "denote-library") (class . "denote-toolbar")
-                       (aria-label . "Library filters"))
-                      (h2 nil "Library")
+                       (aria-label . "Filter notes"))
+                      (h2 nil "Filter")
                       (label ((for . "denote-filter")) "Filter notes")
                       (input ((id . "denote-filter") (type . "search")
                               (value . ,(or (webx-request-query-param request "filter") ""))
                               (placeholder . "+tag, title, or seq:7a")))
                       (p ((class . "denote-filter-hint"))
                          "Syntax: +tag, -tag, seq:7a, or title text")
+                      (form ((id . "denote-content-search") (class . "denote-content-search"))
+                            (label ((for . "denote-content-query")) "Search note contents")
+                            (div ((class . "denote-content-search-row"))
+                                 (input ((id . "denote-content-query") (type . "search") (required . "required")
+                                         (placeholder . "Full-text search…")))
+                                 (button ((type . "submit")) "Search")))
+                      (div ((id . "denote-results")) "")
                       (label ((for . "denote-view")) "Saved view")
                       (select ((id . "denote-view")) (option ((value . "")) "Choose a saved view"))
                       (label ((for . "denote-scope")) "Sequence prefix")
@@ -197,25 +294,18 @@
                       (div ((id . "denote-actions")) " "))
                (div ((class . "denote-layout"))
                     (aside ((id . "denote-list-sidebar"))
-                           (nav ((class . "denote-tabs") (aria-label . "Views"))
+                           (nav ((class . "denote-tabs denote-mobile-tabs") (aria-label . "Views"))
                                 ,@(seq-map (lambda (tab)
                                              `(button ((type . "button") (data-webx-tab . ,tab)) ,(capitalize tab)))
-                                           '("tree" "table" "reader" "search")))
-                           (section ((id . "denote-tree") (data-webx-panel . "tree") (aria-label . "Note hierarchy")) " ")
-                           (section ((id . "denote-search") (data-webx-panel . "search"))
-                                    (form ((id . "denote-content-search"))
-                                          (label ((for . "denote-content-query")) "Search note contents")
-                                          (input ((id . "denote-content-query") (type . "search") (required . "required")))
-                                          (button ((type . "submit")) "Search"))
-                                    (div ((id . "denote-results")) " ")))
+                                           '("tree" "reader")))
+                           (section ((id . "denote-tree") (data-webx-panel . "tree") (aria-label . "Note hierarchy")) " "))
                     (div ((id . "denote-list-resizer") (class . "denote-resizer")
                           (role . "separator") (aria-orientation . "vertical")
                           (aria-label . "Resize notes sidebar")
                           (aria-valuemin . "220") (aria-valuemax . "600")
                           (aria-valuenow . "340") (tabindex . "0")) "")
                     (section ((id . "denote-table") (data-webx-panel . "table") (aria-label . "Note table")) " ")
-                    (article ((id . "denote-reader") (data-webx-panel . "reader"))
-                             (p nil "Choose a note or use Find a note to search.")))
+                    (article ((id . "denote-reader") (data-webx-panel . "reader")) ""))
                ,(webx-command-menu
                  :id "denote-palette" :title "Find a note…"
                  :search-label "Search titles, sequences and tags"))
@@ -307,6 +397,7 @@
         (webx-route 'GET "/api/index.json" #'denote-web-routes-index)
         (webx-route 'GET "/api/notes/:id" #'denote-web-routes-note)
         (webx-route 'GET "/api/search" #'denote-web-routes-search)
+        (webx-route 'GET "/src/:filename" #'denote-web-routes-source)
         (webx-route 'GET "/:filename" #'denote-web-routes-redirect)))
 
 (provide 'denote-web-routes)

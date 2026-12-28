@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { parseFilter, matchesFilter } from "../../assets/dist/filter.mjs";
 import { withinPrefix, retainAncestors } from "../../assets/dist/tree.mjs";
 import { sortNotes } from "../../assets/dist/table.mjs";
-import { noteURL, selectTab } from "../../assets/dist/reader.mjs";
+import { noteURL, srcURL, selectTab } from "../../assets/dist/reader.mjs";
 const parent = {id:"a",title:"Parent",sequence:"7a",tags:["context"]};
 const child = {id:"b",title:"Child",sequence:"7a10",tags:["work"]};
 test("composable tag and component prefix filters", () => {
@@ -22,8 +22,10 @@ test("sequence table sorting is natural and does not mutate", () => {
 });
 test("mobile tab validation and stable mounted links", () => {
   expect(selectTab("reader")).toBe("reader");
+  expect(selectTab("search")).toBe("tree");
   expect(selectTab("invalid")).toBe("tree");
   expect(noteURL("/denote","20261226T090000")).toBe("/denote/n/20261226T090000");
+  expect(srcURL("/denote","20261226T090000--a.org")).toBe("/denote/src/20261226T090000--a.org");
 });
 test('nested boolean filters reject malformed forms',()=>{
  expect(matchesFilter(child,parseFilter('(and +work (not +done))'))).toBe(true);

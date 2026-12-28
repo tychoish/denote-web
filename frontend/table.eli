@@ -43,8 +43,11 @@
       (js-call backBtn :setAttribute "title" "Return to tree and reader view")
       (js-call backBtn :addEventListener "click"
         (lambda ()
-          (let ((treeTab (js-call doc :querySelector "[data-webx-tab=\"tree\"]")))
-            (when treeTab (js-call treeTab :click)))))
+          (let ((tableBtn (js-call doc :getElementById "denote-toggle-table"))
+                (treeTab (js-call doc :querySelector "[data-webx-tab=\"tree\"]")))
+            (cond
+              (tableBtn (js-call tableBtn :click))
+              (treeTab (js-call treeTab :click))))))
       (put search :type "search")
       (put search :placeholder "Filter table (+tag, -tag, seq:7a, title)…")
       (js-call search :setAttribute "aria-label" "Filter table notes")

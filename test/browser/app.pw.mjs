@@ -29,7 +29,7 @@ test('desktop tree, filtering, table, reader, history and live websocket',async(
  await page.locator('#denote-table .denote-table-search input').fill('');await expect(page.locator('#denote-table tbody tr')).toHaveCount(5);
  await page.getByRole('group',{name:'Toggle columns'}).getByRole('button',{name:'id',exact:true}).click();await expect(page.locator('#denote-table th')).toHaveCount(3);
  await page.locator('#denote-table a').filter({hasText:'child'}).click();await expect(page.locator('#denote-reader')).toContainText('Child body');
- await page.getByRole('link',{name:'Root anchor',exact:true}).click();await expect(page).toHaveURL(/100000#anchor$/);await expect(page.locator('#anchor')).toBeVisible();await expect(page.locator('#denote-reader section')).toContainText(/child/i);
+ await page.getByRole('link',{name:'Root anchor',exact:true}).click();await expect(page).toHaveURL(/100000#anchor$/);await expect(page.locator('#anchor')).toBeVisible();await expect(page.locator('#denote-reader .denote-backlinks')).toContainText(/child/i);
  await page.goBack();await expect(page.locator('#denote-reader')).toContainText('Child body');
  // Live index update and stable reader URL through the official mutation API.
  const response=await page.request.post(base+'/api/notes/20261226T100001/rename',{data:{title:'Renamed child',sequence:'7a3'},headers:{Origin:new URL(base).origin}});expect(response.ok()).toBeTruthy();
@@ -44,10 +44,13 @@ test('desktop tree, filtering, table, reader, history and live websocket',async(
 test('mobile tabs, content search, subset, capture and origin rejection',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto(base+'/tree/7a');
  await expect(page.locator('#denote-tree details')).toHaveCount(4);
- await page.locator('#denote-toggle-list').click();await page.getByRole('button',{name:'Search',exact:true}).first().click();await expect(page.locator('#denote-search')).toBeVisible();await expect(page.locator('#denote-tree')).not.toBeVisible();
+ await page.locator('#denote-toggle-library').click();
+ await expect(page.locator('#denote-content-search')).toBeVisible();
  await page.locator('#denote-content-query').fill('needle');await page.locator('#denote-content-search button').click();await expect(page.locator('#denote-results a')).toHaveCount(1);
- await page.locator('#denote-results a').click();await expect(page.locator('#denote-reader')).toBeVisible();await expect(page.locator('#denote-search')).not.toBeVisible();
- await page.locator('#denote-toggle-library').click();const captureResponse=page.waitForResponse(r=>r.url()===base+'/api/notes'&&r.request().method()==='POST');page.once('dialog',dialog=>dialog.accept('Browser capture'));await page.getByRole('button',{name:'Capture',exact:true}).click();const captured=await captureResponse;expect(captured.ok()).toBe(true);await expect(page.locator('#denote-reader > h1')).toContainText('Browser capture');
+ await page.locator('#denote-results a').click();await expect(page.locator('#denote-reader')).toBeVisible();await expect(page.locator('#denote-reader h1')).toContainText('Root');
+ await expect(page.locator('#denote-library')).not.toBeVisible();
+ await page.locator('#denote-toggle-library').click();
+ const captureResponse=page.waitForResponse(r=>r.url()===base+'/api/notes'&&r.request().method()==='POST');page.once('dialog',dialog=>dialog.accept('Browser capture'));await page.getByRole('button',{name:'Capture',exact:true}).click();const captured=await captureResponse;expect(captured.ok()).toBe(true);await expect(page.locator('#denote-reader > h1')).toContainText('Browser capture');
  const rejected=await page.request.post(base+'/api/notes',{data:{title:'bad'},headers:{Origin:'https://untrusted.example'}});expect(rejected.status()).toBe(403);
 });
 
@@ -205,5 +208,50 @@ test('Source font stacks preserve serif nested prose and mono code without netwo
    const {fonts}=await session.send('CSS.getPlatformFontsForNode',{nodeId});expect(fonts.some(font=>/serif|times|georgia|roman/i.test(font.familyName)&&font.glyphCount>0)).toBe(true);
    await page.goto(base+'/read/20261226T100000');await expect(page.locator('body')).toHaveCSS('font-family',/Source Code Pro.*monospace$/);await expect(page.locator('main p').first()).toHaveCSS('font-family',/Source Code Pro.*monospace$/);
   }finally{await context.close();}
+ }
+});
+
+test('new UI: empty reader, backlinks, series, src link, display mode, and launcher',async({page})=>{
+ const origin=new URL(base).origin;
+ // Empty reader on /denote/ and desktop tabs hidden
+ await page.setViewportSize({width:1280,height:800});
+ await page.goto(base+'/');
+ await expect(page.locator('#denote-reader')).toBeHidden();
+ await expect(page.locator('.denote-tabs')).toBeHidden();
+ await expect(page.locator('#denote-toggle-library')).toContainText('Filter');
+ await expect(page.locator('#denote-toggle-table')).toContainText('Table');
+ // Display mode Icons / Labels / Both persists via cookie (verified with localStorage cleared)
+ await page.locator('#denote-display-trigger').click();
+ await page.locator('#denote-controls-icons').click();
+ await expect(page.locator('#denote-app')).toHaveAttribute('data-controls-display','icons');
+ await page.evaluate(()=>localStorage.removeItem('denote-controls-display'));
+ await page.reload();
+ await expect(page.locator('#denote-app')).toHaveAttribute('data-controls-display','icons');
+ await page.locator('#denote-display-trigger').click();
+ await page.locator('#denote-controls-both').click();
+ // Note with zero backlinks hides .denote-backlinks; shows series + src link
+ await page.goto(base+'/n/20261226T100002');
+ await expect(page.locator('#denote-reader h1')).toContainText('Second');
+ await expect(page.locator('.denote-backlinks')).toHaveCount(0);
+ await expect(page.locator('.denote-series')).toBeVisible();
+ await expect(page.locator('.denote-series [aria-current=page]')).toContainText('Second');
+ const srcHref=await page.locator('.denote-metadata a', {hasText:'src'}).getAttribute('href');
+ expect(decodeURIComponent(srcHref)).toMatch(/\/src\/20261226T100002==7a2--second__work\.org$/);
+ const srcResp=await page.request.get(origin+srcHref);
+ expect(srcResp.status()).toBe(200);
+ expect(srcResp.headers()['content-type']).toContain('text/plain');
+ expect(srcResp.headers()['x-content-type-options']).toBe('nosniff');
+ // C-k commander full-text search
+ await page.locator('#denote-command-trigger').click();
+ await page.locator('#denote-palette-query').fill('needle');
+ await page.locator('#denote-palette-content-search').click();
+ await expect(page.locator('#denote-palette-results button')).toContainText('Root');
+ await page.locator('#denote-palette-close').click();
+ // webx launcher card layout at desktop & 320px mobile
+ for(const width of [1280,320]){
+  await page.setViewportSize({width,height:740});
+  await page.goto(origin+'/');
+  await expect(page.locator('.webx-card .webx-btn')).toContainText('Open Denote');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
 });
