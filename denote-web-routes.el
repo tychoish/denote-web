@@ -129,6 +129,23 @@ Rejects traversal segments and path separators."
                      :includeUnsequenced (if denote-web-include-unsequenced t :false)
                      :notes (vconcat (seq-map #'denote-web-routes--public-note notes))))))
 
+(defconst denote-web-routes--query-msg-max 80
+  "Maximum length of query string included in log summary messages.")
+
+(defconst denote-web-routes--query-data-max 256
+  "Maximum length of query string included in structured log data.")
+
+(defun denote-web-routes--truncate-string (str max-len)
+  "Truncate STR to at most MAX-LEN characters, appending \"...\" if clipped."
+  (if (and (stringp str) (> (length str) max-len))
+      (concat (substring str 0 (max 0 (- max-len 3))) "...")
+    str))
+
+(defun denote-web-routes--request-duration-ms (request)
+  "Return elapsed duration in milliseconds for REQUEST, or nil."
+  (when (fboundp 'webx-request-duration-ms)
+    (webx-request-duration-ms request)))
+
 (defun denote-web-routes--utf8-bytes (text)
   "Return the UTF-8 byte length of TEXT."
   (let ((str (or text "")))
@@ -156,17 +173,20 @@ Rejects traversal segments and path separators."
                             :series (vconcat (seq-map #'denote-web-routes--public-note series))
                             :frontmatter frontmatter
                             :html html)))
-               (dur-ms (when (fboundp 'webx-request-duration-ms)
-                         (webx-request-duration-ms request)))
+               (dur-ms (denote-web-routes--request-duration-ms request))
                (payload-bytes (denote-web-routes--utf8-bytes (webx-response-body resp)))
                (html-bytes (denote-web-routes--utf8-bytes html))
                (backlink-count (length backlinks))
                (breadcrumb-count (length breadcrumbs))
                (series-count (length series))
-               (query-str (when query
+               (query-raw (when query
                             (mapconcat (lambda (pair)
                                          (format "%s=%s" (car pair) (cdr pair)))
                                        query "&")))
+               (query-msg (denote-web-routes--truncate-string
+                           query-raw denote-web-routes--query-msg-max))
+               (query-data (denote-web-routes--truncate-string
+                            query-raw denote-web-routes--query-data-max))
                (details (delq nil
                               (list (when (numberp dur-ms) (format "dur:%.2fms" dur-ms))
                                     (format "size:%dB" payload-bytes)
@@ -178,7 +198,7 @@ Rejects traversal segments and path separators."
                                     (when denote-web-allow-mutations "mutations:true")
                                     (when denote-web-allow-repo-sync "repo_sync:true")
                                     (unless denote-web-include-unsequenced "unsequenced:false")
-                                    (when query-str (format "query:%s" query-str)))))
+                                    (when query-msg (format "query:%s" query-msg)))))
                (msg (format "Served note %s (%s)" id (mapconcat #'identity details " "))))
           (when (fboundp 'webx-request-suppress-log)
             (webx-request-suppress-log request))
@@ -194,10 +214,9 @@ Rejects traversal segments and path separators."
                      :mutations (if denote-web-allow-mutations t :false)
                      :repo_sync (if denote-web-allow-repo-sync t :false)
                      :include_unsequenced (if denote-web-include-unsequenced t :false)
-                     :query query-str)
+                     :query query-data)
           resp)
-      (let* ((dur-ms (when (fboundp 'webx-request-duration-ms)
-                       (webx-request-duration-ms request)))
+      (let* ((dur-ms (denote-web-routes--request-duration-ms request))
              (msg (if (numberp dur-ms)
                       (format "Note not found %s (dur:%.2fms)" id dur-ms)
                     (format "Note not found %s" id))))

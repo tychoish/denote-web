@@ -4,6 +4,7 @@
 ;;; Code:
 (require 'ert)
 (require 'denote-web)
+(require 'webx-server)
 
 (ert-deftest denote-web-routes-canonical-json-and-missing-note ()
   (let ((denote-web-index--ids (make-hash-table :test #'equal))
@@ -262,6 +263,120 @@
               (should (equal "missing" (plist-get data :note-id)))
               (should (= 404 (plist-get data :status)))
               (should (numberp (plist-get data :duration_ms))))))
+      (delete-directory directory t))))
+
+(ert-deftest denote-web-routes-note-truncates-long-query-in-logs ()
+  (let* ((directory (make-temp-file "denote-web-note-query-" t))
+         (path (expand-file-name "20261227T120000--long.org" directory))
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (note (list :id "20261227T120000" :title "Long" :sequence "7a"
+                     :path path :tags '("notes")))
+         (logx-events nil))
+    (unwind-protect
+        (progn
+          (write-region "#+title: Long\nbody\n" nil path nil 'silent)
+          (setf (map-elt denote-web-index--ids "20261227T120000") note)
+          (cl-letf (((symbol-function 'logx--emit-event)
+                     (lambda (level cat msg _src data)
+                       (push (list :level level :cat cat :msg msg :data data)
+                             logx-events)))
+                    ((symbol-function 'denote-web-render-backlinks) #'ignore)
+                    ((symbol-function 'denote-web-render-breadcrumbs) #'ignore)
+                    ((symbol-function 'denote-web-render-series) #'ignore)
+                    ((symbol-function 'denote-web-render-frontmatter) #'ignore)
+                    ((symbol-function 'denote-web-render-note)
+                     (lambda (_id _prefix) "<p>body</p>")))
+            ;; 120-char query: truncated to 80 chars in :msg, kept intact in :query.
+            (let* ((medium-val (make-string 118 ?a))
+                   (medium-raw (concat "q=" medium-val))
+                   (req (webx-request-create
+                         :method 'GET
+                         :path "/api/notes/20261227T120000"
+                         :query (list (cons "q" medium-val))
+                         :params '(("id" . "20261227T120000")))))
+              (denote-web-routes-note req)
+              (let* ((event (car logx-events))
+                     (msg (plist-get event :msg))
+                     (data (plist-get event :data))
+                     (expected-msg-query (concat (substring medium-raw 0 77) "...")))
+                (should (= 80 (length expected-msg-query)))
+                (should (string-search (concat "query:" expected-msg-query ")") msg))
+                (should (equal medium-raw (plist-get data :query)))))
+            ;; 320-char query: truncated to 80 in :msg and 256 in :query.
+            (let* ((huge-val (make-string 318 ?b))
+                   (huge-raw (concat "q=" huge-val))
+                   (req (webx-request-create
+                         :method 'GET
+                         :path "/api/notes/20261227T120000"
+                         :query (list (cons "q" huge-val))
+                         :params '(("id" . "20261227T120000")))))
+              (denote-web-routes-note req)
+              (let* ((event (car logx-events))
+                     (msg (plist-get event :msg))
+                     (data (plist-get event :data))
+                     (expected-msg-query (concat (substring huge-raw 0 77) "..."))
+                     (expected-data-query (concat (substring huge-raw 0 253) "...")))
+                (should (string-search (concat "query:" expected-msg-query ")") msg))
+                (should (= 256 (length (plist-get data :query))))
+                (should (equal expected-data-query (plist-get data :query)))))))
+      (delete-directory directory t))))
+
+(ert-deftest denote-web-routes-note-e2e-suppresses-webx-info-and-runs-hook ()
+  (let* ((directory (make-temp-file "denote-web-note-e2e-" t))
+         (path (expand-file-name "20261227T120000--e2e.org" directory))
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (note (list :id "20261227T120000" :title "E2E" :sequence "7a"
+                     :path path :tags '("notes")))
+         (logx-events nil)
+         (hook-events nil)
+         (webx-server-log-enabled t)
+         (webx-server-log-completed t)
+         (webx-server-request-hook
+          (list (lambda (ev) (push ev hook-events)))))
+    (unwind-protect
+        (progn
+          (write-region "#+title: E2E\nbody\n" nil path nil 'silent)
+          (setf (map-elt denote-web-index--ids "20261227T120000") note)
+          (cl-letf (((symbol-function 'logx--level-enabled-p)
+                     (lambda (_level _cat) t))
+                    ((symbol-function 'logx--emit-event)
+                     (lambda (level cat msg _src data)
+                       (push (list :level level :cat cat :msg msg :data data)
+                             logx-events)))
+                    ((symbol-function 'denote-web-render-backlinks) #'ignore)
+                    ((symbol-function 'denote-web-render-breadcrumbs) #'ignore)
+                    ((symbol-function 'denote-web-render-series) #'ignore)
+                    ((symbol-function 'denote-web-render-frontmatter) #'ignore)
+                    ((symbol-function 'denote-web-render-note)
+                     (lambda (_id _prefix) "<p>e2e</p>")))
+            (let* ((req (webx-request-create
+                         :method 'GET
+                         :path "/api/notes/20261227T120000"
+                         :prefix "/denote"
+                         :params '(("id" . "20261227T120000"))
+                         :state (list :request-id "req-e2e-1"
+                                      :route "/api/notes/:id"
+                                      :request-start (- (float-time) 0.01))))
+                   (resp (denote-web-routes-note req)))
+              (webx-server--finish-telemetry req resp)
+              (should (= 200 (webx-response-status resp)))
+              (should (eq t (plist-get (webx-request-state req) :suppress-log)))
+              ;; Only denote-web's INFO log is emitted; webx's completion log is suppressed.
+              (should (= 1 (length logx-events)))
+              (let ((event (car logx-events)))
+                (should (eq 'info (plist-get event :level)))
+                (should (eq 'denote-web (plist-get event :cat)))
+                (should (string-prefix-p "Served note 20261227T120000 ("
+                                         (plist-get event :msg))))
+              ;; webx-server-request-hook still runs.
+              (should (= 1 (length hook-events)))
+              (let ((hev (car hook-events)))
+                (should (equal "req-e2e-1" (plist-get hev :request-id)))
+                (should (= 200 (plist-get hev :status)))
+                (should (equal "ok" (plist-get hev :outcome)))
+                (should (equal "/denote" (plist-get hev :prefix)))
+                (should (equal "/api/notes/:id" (plist-get hev :route)))
+                (should (numberp (plist-get hev :duration-ms)))))))
       (delete-directory directory t))))
 
 (provide 'test-denote-web-routes)
