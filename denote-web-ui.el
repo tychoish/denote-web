@@ -2,13 +2,14 @@
 ;;; Commentary:
 ;; Lisp CSS rules for independently collapsible navigation and serif reading.
 ;;; Code:
+(require 'webx-css)
 (require 'webx-view)
 (defconst denote-web-ui-font-sans
   "'Source Sans 3',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"
   "Readable interface font with platform sans-serif fallbacks.")
 
 (defconst denote-web-ui-font-serif
-  "'Source Serif 4',Georgia,'Times New Roman',serif"
+  webx-css-font-serif
   "Reading font with resilient local serif fallbacks.")
 
 (defconst denote-web-ui-font-mono
@@ -18,17 +19,18 @@
 (defun denote-web-ui-font-head (&optional manual)
   "Return Google Fonts links with swap rendering and local fallbacks.
 MANUAL requests only the monospaced family for the plain reading view."
-  (let ((families
-         (if manual
-             "family=Source+Code+Pro:wght@400;500;600"
-           (concat "family=Source+Code+Pro:wght@400;500;600&"
-                   "family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&"
-                   "family=Source+Serif+4:ital,wght@0,400;0,500;0,600;0,700;1,400"))))
+  (if manual
+      (webx-view-font-head :mono-only t)
+    ;; Keep Source Sans 3 alongside webx's Source Code Pro + Source Serif 4;
+    ;; `webx-view-font-head' omits Source Sans 3, which the sans toggle uses.
     `((link ((rel . "preconnect") (href . "https://fonts.googleapis.com")))
       (link ((rel . "preconnect") (href . "https://fonts.gstatic.com")
              (crossorigin . "anonymous")))
       (link ((rel . "stylesheet")
-             (href . ,(concat "https://fonts.googleapis.com/css2?" families
+             (href . ,(concat "https://fonts.googleapis.com/css2?"
+                              "family=Source+Code+Pro:wght@400;500;600&"
+                              "family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&"
+                              "family=Source+Serif+4:ital,wght@0,400;0,500;0,600;0,700;1,400"
                               "&display=swap")))))))
 
 (defun denote-web-ui-styles ()
@@ -38,11 +40,10 @@ MANUAL requests only the monospaced family for the plain reading view."
               ("--denote-font-mono" . ,denote-web-ui-font-mono)
               ("--denote-font-ui" . "var(--denote-font-serif)"))
     ("body" (background . "#ffffff") (color . "#19212d") (font-family . "var(--denote-font-ui)"))
-    (".webx-main" (max-width . "none") (padding . "0"))
-    ("#denote-app" ("--denote-paper" . "#fff") ("--denote-wash" . "#f5f6f8")
-     ("--denote-soft" . "#e8ecf2") ("--denote-tint" . "#edf0ff")
-     ("--denote-ink" . "#19212d") ("--denote-muted" . "#526073")
-     ("--denote-line" . "#d5dce5") ("--denote-line-strong" . "#aeb9c9")
+    ("#denote-app" ("--denote-paper" . "#fff") ("--denote-wash" . "var(--bg-panel)")
+     ("--denote-soft" . "var(--bg-soft)") ("--denote-tint" . "var(--bg-tint)")
+     ("--denote-ink" . "#19212d") ("--denote-muted" . "var(--fg-muted)")
+     ("--denote-line" . "#d5dce5") ("--denote-line-strong" . "var(--border-strong)")
      ("--denote-accent" . "#3548cf")
      ("--denote-font-ui" . "var(--denote-font-serif)")
      ("--denote-list-width" . "340px")
@@ -51,10 +52,8 @@ MANUAL requests only the monospaced family for the plain reading view."
      (background . "var(--denote-paper)") (color . "var(--denote-ink)"))
     ("#denote-app[data-font=sans]" ("--denote-font-ui" . "var(--denote-font-sans)"))
     ("#denote-app[data-theme=dark]" ("--denote-paper" . "#151a23")
-     ("--denote-wash" . "#1e2531") ("--denote-soft" . "#283244")
-     ("--denote-tint" . "#252e4b") ("--denote-ink" . "#e7ecf5")
-     ("--denote-muted" . "#b2bed0") ("--denote-line" . "#3a4658")
-     ("--denote-line-strong" . "#54657d") ("--denote-accent" . "#a7b5ff"))
+     ("--denote-ink" . "#e7ecf5")
+     ("--denote-line" . "#3a4658") ("--denote-accent" . "#a7b5ff"))
     ("#denote-app a" (color . "var(--denote-accent)"))
     ("#denote-app button,#denote-app input,#denote-app select,#denote-app label" (font-family . "var(--denote-font-ui)"))
     ("#denote-app button,#denote-app input,#denote-app select"

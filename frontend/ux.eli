@@ -1,5 +1,4 @@
 (module denote.ux
-  (import "./reader.eli" element)
   (defun validateIndex (index)
     (and index (js-call globalThis.Array :isArray (get index :notes))
          (js-call globalThis.Array :isArray (get index :views))
@@ -10,6 +9,8 @@
                                   (js-call globalThis.Array :isArray (get note :tags)))))))
   (defun installUX (doc prefix state openNote refresh runtime)
     (let* ((win (get doc :defaultView)) (root (js-call doc :getElementById "denote-app"))
+           (domMod (get runtime :dom))
+           (httpMod (get runtime :http))
            (workspace (js-call (get runtime :workspace) :createWorkspace
                         (js-object :window win :root root
                           :panes (js-call (js-array "list") :map
@@ -31,10 +32,9 @@
                                                   (js-call (get note :tags) :join " ")) :toLowerCase)
                                         :includes (js-call query :toLowerCase)))
                      :renderItem (lambda (note)
-                                   (let ((button (element doc "button" nil))
-                                         (sequence (element doc "span" (or (get note :sequence) "—"))))
-                                     (js-call sequence :setAttribute "class" "denote-sequence")
-                                     (js-call button :append sequence (element doc "span" (get note :title))) button))
+                                   (let ((button (js-call domMod :element doc "button" nil))
+                                         (sequence (js-call domMod :el doc "span" "denote-sequence" (or (get note :sequence) "—"))))
+                                     (js-call button :append sequence (js-call domMod :element doc "span" (get note :title))) button))
                      :onSelect (lambda (note) (funcall openNote (get note :id) "" t))
                      :emptyMessage "No matching notes."))))
       (put state :workspace workspace)
@@ -139,18 +139,15 @@
           (funcall applyTheme savedTheme)
           (funcall applyFont savedFont)
           (funcall applyControls savedControls false))
-        (js-call themeButtons :forEach
-          (lambda (button)
-            (js-call button :addEventListener "click"
-              (lambda () (funcall applyTheme (js-call button :getAttribute "data-theme-choice"))))))
-        (js-call fontButtons :forEach
-          (lambda (button)
-            (js-call button :addEventListener "click"
-              (lambda () (funcall applyFont (js-call button :getAttribute "data-font-choice"))))))
-        (js-call controlsButtons :forEach
-          (lambda (button)
-            (js-call button :addEventListener "click"
-              (lambda () (funcall applyControls (js-call button :getAttribute "data-controls-choice") t)))))
+        (js-call domMod :bindToggleGroup themeButtons "data-theme-choice"
+          (lambda (value _btn) (funcall applyTheme value))
+          (js-object :ariaChecked t))
+        (js-call domMod :bindToggleGroup fontButtons "data-font-choice"
+          (lambda (value _btn) (funcall applyFont value))
+          (js-object :ariaChecked t))
+        (js-call domMod :bindToggleGroup controlsButtons "data-controls-choice"
+          (lambda (value _btn) (funcall applyControls value t))
+          (js-object :ariaChecked t))
         (when displayMenu
           (js-call doc :addEventListener "keydown"
             (lambda (event)
@@ -221,39 +218,35 @@
             (paletteResults (js-call doc :getElementById "denote-palette-results"))
             (searchTicket 0))
         (when (and palette paletteInput paletteResults)
-          (let ((actionRow (element doc "div" nil))
-                (contentBtn (element doc "button" "Search contents")))
-            (js-call actionRow :setAttribute "class" "denote-palette-actions")
+          (let ((actionRow (js-call domMod :el doc "div" "denote-palette-actions" nil))
+                (contentBtn (js-call domMod :el doc "button" "denote-palette-content-btn" "Search contents")))
             (put contentBtn :type "button")
             (js-call contentBtn :setAttribute "id" "denote-palette-content-search")
-            (js-call contentBtn :setAttribute "class" "denote-palette-content-btn")
             (js-call contentBtn :addEventListener "click"
               (lambda ()
                 (let ((q (js-call (or (get paletteInput :value) "") :trim)))
                   (when (> (js-length q) 0)
                     (setq searchTicket (1+ searchTicket))
                     (let ((ticket searchTicket))
-                      (js-call paletteResults :replaceChildren (element doc "p" "Searching note contents…"))
-                      (js-call (js-call (js-call (funcall (get win :fetch) (str prefix "/api/search?q=" (js-call (js* "globalThis") :encodeURIComponent q)))
-                                         :then (lambda (resp) (unless (get resp :ok) (throw (new globalThis.Error "Search failed"))) (js-call resp :json)))
+                      (js-call paletteResults :replaceChildren (js-call domMod :element doc "p" "Searching note contents…"))
+                      (js-call (js-call (js-call httpMod :fetchJson (str prefix "/api/search?q=" (js-call (js* "globalThis") :encodeURIComponent q)))
                                 :then (lambda (data)
                                         (when (= ticket searchTicket)
                                           (js-call paletteResults :replaceChildren)
                                           (let ((ids (or (get data :ids) (js-array)))
                                                 (idx 0))
                                             (if (= (js-length ids) 0)
-                                              (js-call paletteResults :append (element doc "p" "No content matches."))
+                                              (js-call paletteResults :append (js-call domMod :element doc "p" "No content matches."))
                                               (js-call (get state :notes) :forEach
                                                 (lambda (note)
                                                   (when (js-call ids :includes (get note :id))
-                                                    (let ((btn (element doc "button" nil))
-                                                          (seq (element doc "span" (or (get note :sequence) "—"))))
+                                                    (let ((btn (js-call domMod :element doc "button" nil))
+                                                          (seq (js-call domMod :el doc "span" "denote-sequence" (or (get note :sequence) "—"))))
                                                       (put btn :type "button")
                                                       (js-call btn :setAttribute "role" "option")
                                                       (js-call btn :setAttribute "id" (str "denote-palette-content-option-" idx))
                                                       (js-call btn :setAttribute "aria-selected" (if (= idx 0) "true" "false"))
-                                                      (js-call seq :setAttribute "class" "denote-sequence")
-                                                      (js-call btn :append seq (element doc "span" (get note :title)))
+                                                      (js-call btn :append seq (js-call domMod :element doc "span" (get note :title)))
                                                       (js-call btn :addEventListener "click"
                                                         (lambda ()
                                                           (js-call menu :close)
@@ -262,7 +255,7 @@
                                                       (setq idx (1+ idx)))))))))))
                         :catch (lambda (_err)
                                  (when (= ticket searchTicket)
-                                   (let ((errMsg (element doc "p" "Content search failed. Please retry.")))
+                                   (let ((errMsg (js-call domMod :element doc "p" "Content search failed. Please retry.")))
                                      (js-call errMsg :setAttribute "role" "alert")
                                      (js-call paletteResults :replaceChildren errMsg))))))))))
             (js-call actionRow :append contentBtn)

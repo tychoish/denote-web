@@ -257,6 +257,7 @@ Rejects traversal segments and path separators."
        (webx-dom-render
         (webx-dom-page
          :title "Denote"
+         :full-bleed t
          :head-extra (denote-web-ui-font-head)
          :header nil
          :scripts (list (concat prefix "/static/denote-app.mjs"))
@@ -458,17 +459,17 @@ Rejects traversal segments and path separators."
 
 (defun denote-web-routes-index-updated (old new)
   "Broadcast index updates and renames from OLD to NEW metadata."
-  (when webx-apps--server
-    (let ((hub (webx-server-ws-hub webx-apps--server)))
-      (seq-do
-       (lambda (note)
-         (when-let* ((before (seq-find
-                             (lambda (previous)
-                               (equal (plist-get previous :id) (plist-get note :id))) old)))
-           (unless (equal (plist-get before :path) (plist-get note :path))
-             (webx-ws-broadcast hub "note-renamed"
-                                (denote-web-routes--public-note note))))) new)
-      (webx-ws-broadcast hub "index-updated" (list :count (length new))))))
+  (when-let* ((hub (webx-apps-ws-hub)))
+    (seq-do
+     (lambda (note)
+       (when-let* ((before (seq-find
+                           (lambda (previous)
+                             (equal (plist-get previous :id) (plist-get note :id))) old)))
+         (unless (equal (plist-get before :path) (plist-get note :path))
+           (webx-ws-broadcast hub "note-renamed"
+                              (denote-web-routes--public-note note)))))
+     new)
+    (webx-ws-broadcast hub "index-updated" (list :count (length new)))))
 
 (defun denote-web-routes ()
   "Return the Denote application's route table."

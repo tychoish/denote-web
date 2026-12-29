@@ -5,14 +5,17 @@
   (import "./ux.eli" validateIndex installUX)
   (import "./reader.eli" noteURL selectTab element noteLink renderReaderPreview renderReader)
   (defun initialState () (js-object :tab "tree" :query "" :notes (js-array)))
-  (defun shouldRefreshMessage (message)
-    (try
-      (let ((parsed (if (= (js* "typeof message") "string")
-                      (js-call globalThis.JSON :parse message)
-                      message)))
-        (let ((kind (and parsed (get parsed :type))))
-          (not (or (= kind "subscribed") (= kind "unsubscribed") (= kind "pong")))))
-      (catch _err t)))
+  (defun shouldRefreshMessage (message wsMod)
+    (if wsMod
+      (let ((parsed (js-call wsMod :parseWSMessage message)))
+        (if parsed (not (js-call wsMod :isControlMessage parsed)) t))
+      (try
+        (let ((parsed (if (= (js* "typeof message") "string")
+                        (js-call globalThis.JSON :parse message)
+                        message)))
+          (let ((kind (and parsed (get parsed :type))))
+            (not (or (= kind "subscribed") (= kind "unsubscribed") (= kind "pong")))))
+        (catch _err t))))
   (defun loadModule (path) (js* "import(path)"))
   (defun mount (doc prefix runtime)
     (let* ((win (get doc :defaultView)) (root (js-call doc :getElementById "denote-app"))
@@ -26,8 +29,15 @@
            (table (js-call doc :getElementById "denote-table"))
            (reader (js-call doc :getElementById "denote-reader"))
            (controls (js-call doc :getElementById "denote-actions"))
-           (collapse (js-object :bindDisclosures (get (get runtime :collapse) :bindDisclosures)
-                                :store (js-call (get runtime :collapse) :createCollapseStore (js-object :key (str "denote" prefix)))))
+           (collapseMod (get runtime :collapse))
+           (wsMod (get runtime :ws))
+           (httpMod (get runtime :http))
+           (domMod (get runtime :dom))
+           (collapse (js-object :bindDisclosures (get collapseMod :bindDisclosures)
+                                :cycleNextState (get collapseMod :cycleNextState)
+                                :effectiveCycleState (get collapseMod :effectiveCycleState)
+                                :cycleStateMeta (get collapseMod :cycleStateMeta)
+                                :store (js-call collapseMod :createCollapseStore (js-object :key (str "denote" prefix)))))
            (tabs (js-call (get runtime :tabs) :createTabs (js-object :root root :keepPanelsVisible t)))
            (metadataCache (js-call (get runtime :cache) :createMetadataCache
                             (js-object :window win :key (str "denote-metadata-v1:" prefix)
@@ -52,7 +62,7 @@
           (if (= (get state :tab) "table")
             (when tableDirty
               (setq tableDirty false)
-              (renderTable doc table lastMatches prefix openNote state render))
+              (renderTable doc table lastMatches prefix openNote state render domMod))
             (when treeDirty
               (setq treeDirty false)
               (let ((hasFilter (> (js-length (js-call (or (get input :value) "") :trim)) 0)))
@@ -92,13 +102,7 @@
           (funcall activate "tree")))
       (setq mutate
         (lambda (path payload)
-          (js-call (js-call (funcall (get win :fetch) (str prefix path)
-                             (js-object :method "POST" :headers (js-object :Content-Type "application/json")
-                                        :body (js-call globalThis.JSON :stringify payload)))
-                     :then (lambda (response)
-                             (js-call (js-call response :json) :then
-                               (lambda (data)
-                                 (unless (get response :ok) (throw (new globalThis.Error (get data :error)))) data))))
+          (js-call (js-call httpMod :postJson (str prefix path) payload)
             :then (lambda (data) (funcall refresh) (when (get data :id) (funcall openNote (get data :id) "" t))))))
       (setq openNote
         (lambda (id hash push)
@@ -115,7 +119,7 @@
             (put state :current id)
             (setq treeDirty t)
             (when (and known (or push (not (= (js-call reader :getAttribute "data-note-id") id))))
-              (renderReaderPreview doc reader known prefix openNote)
+              (renderReaderPreview doc reader known prefix openNote domMod)
               (funcall activate "reader")
               (when (get state :workspace)
                 (js-call (get state :workspace) :afterNavigate (if push "selection" "refresh")
@@ -126,15 +130,11 @@
                 (setq pendingTimer nil)
                 (js-call
                   (js-call
-                    (js-call (funcall (get win :fetch) (str prefix "/api/notes/" id))
-                      :then (lambda (response)
-                              (unless (get response :ok)
-                                (throw (new globalThis.Error "Cannot load note")))
-                              (js-call response :json)))
+                    (js-call httpMod :fetchJson (str prefix "/api/notes/" id))
                     :then (lambda (data)
                             (when (= ticket (get state :request))
                               (put state :current id)
-                              (renderReader doc reader data prefix openNote (get state :notes) (get runtime :presentation))
+                              (renderReader doc reader data prefix openNote (get state :notes) (get runtime :presentation) domMod)
                               (funcall activate "reader")
                               (when (get state :workspace)
                                 (js-call (get state :workspace) :afterNavigate
@@ -220,8 +220,7 @@
         (lambda ()
           (put (js-call doc :getElementById "denote-cache-status") :textContent "Refreshing metadata…")
           (js-call
-            (js-call (js-call (funcall (get win :fetch) (str prefix "/api/index.json")) :then
-                              (lambda (response) (unless (get response :ok) (throw (new globalThis.Error "Cannot load index"))) (js-call response :json)))
+            (js-call (js-call httpMod :fetchJson (str prefix "/api/index.json"))
               :then (lambda (index)
                       (funcall receiveIndex index)
                       (put (js-call doc :getElementById "denote-cache-status") :textContent
@@ -243,14 +242,13 @@
         (lambda (event)
           (js-call event :preventDefault)
           (let ((query (get (js-call doc :getElementById "denote-content-query") :value)))
-            (js-call (js-call (funcall (get win :fetch) (str prefix "/api/search?q=" (js-call (js* "globalThis") :encodeURIComponent query)))
-                       :then (lambda (response) (unless (get response :ok) (throw (new globalThis.Error "Search failed"))) (js-call response :json)))
+            (js-call (js-call httpMod :fetchJson (str prefix "/api/search?q=" (js-call (js* "globalThis") :encodeURIComponent query)))
               :then (lambda (data)
                       (let ((results (js-call doc :getElementById "denote-results")))
                         (js-call results :replaceChildren)
                         (js-call (get state :notes) :forEach
                           (lambda (note) (when (js-call (get data :ids) :includes (get note :id))
-                                          (let ((link (noteLink doc note prefix openNote)))
+                                          (let ((link (noteLink doc note prefix openNote domMod)))
                                             (js-call link :addEventListener "click"
                                               (lambda ()
                                                 (js-call root :setAttribute "data-library-collapsed" "true")
@@ -275,9 +273,9 @@
                 (if (js-call path :startsWith (str prefix "/tree/"))
                   (js-call (js* "globalThis") :decodeURIComponent (js-call path :slice (+ (js-length prefix) 6)))
                   (or (js-call (get (new globalThis.URL (get (get win :location) :href)) :searchParams) :get "prefix") "")) false)))))
-      (let ((ws (js-call (get runtime :ws) :createWSClient
-                  (str (if (= (get (get win :location) :protocol) "https:") "wss://" "ws://") (get (get win :location) :host) "/ws")
-                  (js-object :onMessage (lambda (message) (when (shouldRefreshMessage message) (funcall refresh)))))))
+      (let ((ws (js-call wsMod :createWSClient
+                  (js-call wsMod :wsUrlForLocation (get win :location) "/ws")
+                  (js-object :onMessage (lambda (message) (when (shouldRefreshMessage message wsMod) (funcall refresh)))))))
         (js-call ws :subscribe "index-updated") (js-call ws :subscribe "note-renamed") (js-call ws :subscribe "sync-status")
         (js-call ws :connect) (put state :close (get ws :close)))
       (js-call win :addEventListener "unhandledrejection"
@@ -309,8 +307,9 @@
                             (funcall load "/_webx/assets/mobile.mjs") (funcall load "/_webx/assets/ws.mjs")
                             (funcall load "/_webx/assets/workspace.mjs") (funcall load "/_webx/assets/command-menu.mjs")
                             (funcall load "/_webx/assets/cache.mjs") (funcall load "/_webx/assets/presentation.mjs")
-                            (funcall load "/_webx/assets/tabs.mjs")))
-          :then (lambda (modules) (mount doc prefix (js-object :fuzzy (aref modules 0) :collapse (aref modules 1) :mobile (aref modules 2) :ws (aref modules 3) :workspace (aref modules 4) :commandMenu (aref modules 5) :cache (aref modules 6) :presentation (aref modules 7) :tabs (aref modules 8)))))
+                            (funcall load "/_webx/assets/tabs.mjs") (funcall load "/_webx/assets/http.mjs")
+                            (funcall load "/_webx/assets/dom.mjs")))
+          :then (lambda (modules) (mount doc prefix (js-object :fuzzy (aref modules 0) :collapse (aref modules 1) :mobile (aref modules 2) :ws (aref modules 3) :workspace (aref modules 4) :commandMenu (aref modules 5) :cache (aref modules 6) :presentation (aref modules 7) :tabs (aref modules 8) :http (aref modules 9) :dom (aref modules 10)))))
         :catch (lambda (err)
                  (let ((status (js-call doc :getElementById "denote-status"))
                        (cacheStatus (js-call doc :getElementById "denote-cache-status"))

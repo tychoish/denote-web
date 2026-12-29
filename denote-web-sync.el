@@ -52,10 +52,9 @@ Return `unavailable' visibly when magit-dash is not loaded."
 (defun denote-web-sync--publish (status)
   "Record and broadcast sync STATUS to connected browsers."
   (setq denote-web-sync--last-status status)
-  (when webx-apps--server
-    (webx-ws-broadcast (webx-server-ws-hub webx-apps--server) "sync-status"
+  (webx-apps-broadcast "sync-status"
                        (list :status status :inFlight
-                             (if denote-web-sync--in-flight t :false)))))
+                             (if denote-web-sync--in-flight t :false))))
 
 (defun denote-web-sync-status (request)
   "Return asynchronous git and sync status for REQUEST."
