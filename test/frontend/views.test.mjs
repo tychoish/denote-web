@@ -1,6 +1,14 @@
 import { test, expect } from "bun:test";
 import { parseFilter, matchesFilter } from "../../assets/dist/filter.mjs";
-import { withinPrefix, retainAncestors } from "../../assets/dist/tree.mjs";
+import {
+  withinPrefix,
+  retainAncestors,
+  buildTreeData,
+  cycleNextState,
+  effectiveCycleState,
+  scopeBreadcrumbs,
+  ancestorIdsFor,
+} from "../../assets/dist/tree.mjs";
 import { sortNotes } from "../../assets/dist/table.mjs";
 import { noteURL, textURL, srcURL, selectTab, parseDrawerPairs } from "../../assets/dist/reader.mjs";
 const parent = {id:"a",title:"Parent",sequence:"7a",tags:["context"]};
@@ -52,4 +60,42 @@ test('nested boolean filters reject malformed forms',()=>{
 test('unsequenced notes are not retained as false ancestors',()=>{
  const unsequenced={id:'u',sequence:'',tags:[],title:'Unsequenced'};
  expect(retainAncestors([unsequenced,parent,child],[child],'').map(n=>n.id)).toEqual(['a','b']);
+});
+test('buildTreeData separates branches, counts descendants, and computes depths',()=>{
+ const grand={id:'c',title:'Grandchild',sequence:'7a10a',tags:[]};
+ const leaf={id:'u',title:'Solo',sequence:'',tags:[]};
+ const data=buildTreeData([grand,leaf,child,parent],'',0);
+ expect(data.roots.map(e=>e.note.id)).toEqual(['a','u']);
+ expect(data.roots[0].descendants).toBe(2);
+ expect(data.roots[1].descendants).toBe(0);
+ expect(data.branchIds).toEqual(['a','b']);
+ expect(data.branchEntries).toEqual([{id:'a',depth:0},{id:'b',depth:1}]);
+ expect(data.maxBranchDepth).toBe(1);
+ expect([...ancestorIdsFor(data.nodes,'c')]).toEqual(['b','a']);
+ expect([...ancestorIdsFor(data.nodes,'u')]).toEqual([]);
+});
+test('cycleNextState mirrors outline-cycle-buffer and skips redundant level for flat trees',()=>{
+ expect(cycleNextState('collapsed',0)).toBe('expanded');
+ expect(cycleNextState('expanded',0)).toBe('collapsed');
+ expect(cycleNextState('collapsed',1)).toBe('children');
+ expect(cycleNextState('children',1)).toBe('expanded');
+ expect(cycleNextState('expanded',1)).toBe('collapsed');
+ expect(cycleNextState('mixed',1)).toBe('expanded');
+ const entries=[{id:'a',depth:0},{id:'b',depth:1}];
+ expect(effectiveCycleState(entries,()=>false)).toBe('collapsed');
+ expect(effectiveCycleState(entries,id=>id==='a')).toBe('children');
+ expect(effectiveCycleState(entries,()=>true)).toBe('expanded');
+ expect(effectiveCycleState(entries,id=>id==='b')).toBe('mixed');
+});
+test('scopeBreadcrumbs orders ancestors and synthesizes missing target scope',()=>{
+ const grand={id:'c',title:'Grandchild',sequence:'7a10a',tags:[]};
+ expect(scopeBreadcrumbs([grand,child,parent],'7a10')).toEqual([
+   {sequence:'7a',title:'Parent'},
+   {sequence:'7a10',title:'Child'},
+ ]);
+ expect(scopeBreadcrumbs([parent],'7a99')).toEqual([
+   {sequence:'7a',title:'Parent'},
+   {sequence:'7a99',title:''},
+ ]);
+ expect(scopeBreadcrumbs([parent],'')).toEqual([]);
 });

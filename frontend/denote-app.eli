@@ -32,10 +32,21 @@
            (metadataCache (js-call (get runtime :cache) :createMetadataCache
                             (js-object :window win :key (str "denote-metadata-v1:" prefix)
                                        :version 1 :maxAge 300000 :validate validateIndex)))
-           (render nil) (renderActiveView nil) (receiveIndex nil) (refresh nil) (openNote nil) (activate nil) (narrow nil) (mutate nil)
+           (render nil) (renderActiveView nil) (receiveIndex nil) (refresh nil) (openNote nil) (activate nil) (narrow nil) (mutate nil) (cycleTree nil)
+           (defaultTreeOpen (= (js-call root :getAttribute "data-tree-initial") "expanded"))
            (treeDirty t) (tableDirty t) (lastMatches (js-array)) (lastVisible (js-array))
            (pendingTimer nil) (debounceMs 80))
       (put state :ready nil)
+      (setq cycleTree
+        (lambda (nextState entries)
+          (let ((store (get collapse :store))
+                (ids (js-call entries :map (lambda (entry) (get entry :id)))))
+            (cond
+             ((= nextState "collapsed") (js-call store :collapseAll ids))
+             ((= nextState "children") (js-call store :collapseToDepth entries 1))
+             (t (js-call store :expandAll ids)))
+            (setq treeDirty t)
+            (funcall renderActiveView))))
       (setq renderActiveView
         (lambda ()
           (if (= (get state :tab) "table")
@@ -44,7 +55,13 @@
               (renderTable doc table lastMatches prefix openNote state render))
             (when treeDirty
               (setq treeDirty false)
-              (renderTree doc tree lastVisible prefix openNote (get state :scope) (get state :depth) narrow collapse)))))
+              (let ((hasFilter (> (js-length (js-call (or (get input :value) "") :trim)) 0)))
+                (renderTree doc tree lastVisible prefix openNote (get state :scope) (get state :depth) narrow collapse
+                            (js-object :defaultOpen defaultTreeOpen
+                                       :autoExpand hasFilter
+                                       :currentId (get state :current)
+                                       :allNotes (get state :notes)
+                                       :onCycle cycleTree)))))))
       (setq activate
         (lambda (tab)
           (let ((next (selectTab tab))
@@ -71,6 +88,7 @@
           (put (js-call doc :getElementById "denote-scope") :value scope)
           (unless (= push false)
             (js-call (get win :history) :pushState nil "" (str prefix "/?prefix=" (js-call (js* "globalThis") :encodeURIComponent scope))))
+          (funcall render)
           (funcall activate "tree")))
       (setq mutate
         (lambda (path payload)
@@ -94,6 +112,8 @@
                 (known (js-call (get state :notes) :find (lambda (n) (= (get n :id) id))))
                 (previewed false)
                 (runFetch nil))
+            (put state :current id)
+            (setq treeDirty t)
             (when (and known (or push (not (= (js-call reader :getAttribute "data-note-id") id))))
               (renderReaderPreview doc reader known prefix openNote)
               (funcall activate "reader")

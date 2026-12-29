@@ -15,16 +15,48 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{if(proc&&proc.exitCode===null&&proc.signalCode===null){const stopped=new Promise(r=>proc.once('exit',r));const timer=setTimeout(()=>proc.kill('SIGKILL'),2000);proc.kill('SIGTERM');await stopped;clearTimeout(timer);}if(directory)rmSync(directory,{recursive:true,force:true});if(ready)rmSync(ready,{force:true});});
 test('desktop tree, filtering, table, reader, history and live websocket',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base+'/');await expect(page.locator('#denote-tree details')).toHaveCount(5);await expect(page.locator('details[data-webx-collapse-id="20261226T100004"] summary button')).toHaveCount(0);
+ await page.goto(base+'/');
+ await expect(page.locator('#denote-tree .denote-tree-item')).toHaveCount(5);
+ await expect(page.locator('#denote-tree details.denote-tree-branch')).toHaveCount(1);
+ await expect(page.locator('#denote-tree .denote-tree-leaf')).toHaveCount(4);
+ await expect(page.locator('#denote-tree details.denote-tree-branch[open]')).toHaveCount(0);
+ await expect(page.locator('#denote-tree-cycle')).toHaveAttribute('data-cycle-state','collapsed');
+ await expect(page.locator('details[data-webx-collapse-id="20261226T100000"] .denote-tree-count')).toHaveText('3');
+ await expect(page.locator('#denote-tree .denote-tree-leaf button')).toHaveCount(0);
+ await page.locator('#denote-tree-cycle').click();
+ await expect(page.locator('#denote-tree details.denote-tree-branch[open]')).toHaveCount(1);
+ await expect(page.locator('#denote-tree-cycle')).toHaveAttribute('data-cycle-state','expanded');
+ await page.locator('#denote-tree-cycle').click();
+ await expect(page.locator('#denote-tree details.denote-tree-branch[open]')).toHaveCount(0);
  await page.locator('#denote-toggle-library').click();
  await page.locator('#denote-filter').fill('chld');await expect(page.locator('#denote-status')).toContainText('1 matching');await page.locator('#denote-filter').fill('');
  await page.locator('#denote-toggle-library').click();
- const root=page.locator('details[data-webx-collapse-id="20261226T100000"]');await root.locator(':scope > summary').focus();await root.locator(':scope > summary').press('Space');await expect(root).not.toHaveAttribute('open');
- await page.reload();await expect(root).not.toHaveAttribute('open');await root.locator(':scope > summary').press('Space');
+ const root=page.locator('details[data-webx-collapse-id="20261226T100000"]');
+ await root.locator(':scope > summary').focus();
+ await root.locator(':scope > summary').press('Space');
+ await expect(root).toHaveAttribute('open');
+ await page.reload();await expect(root).toHaveAttribute('open');
+ await root.locator(':scope > summary').press('Space');
+ await expect(root).not.toHaveAttribute('open');
  await page.locator('#denote-toggle-library').click();
  await page.locator('#denote-filter').fill('(and +work (not +done))');await expect(page.locator('#denote-status')).toContainText('3 matching');
  await page.locator('#denote-toggle-library').click();
  await expect(page.locator('#denote-tree .dimmed')).toHaveCount(1);
+ await expect(root).toHaveAttribute('open');
+ await page.locator('#denote-toggle-library').click();
+ await page.locator('#denote-filter').fill('');
+ await page.locator('#denote-toggle-library').click();
+ await expect(root).not.toHaveAttribute('open');
+ await root.locator('button.denote-narrow-btn').click();
+ await expect(page).toHaveURL(/\?prefix=7a$/);
+ await expect(page.locator('#denote-tree .denote-tree-breadcrumbs')).toContainText('7a');
+ await expect(root).toHaveAttribute('open');
+ await page.locator('#denote-tree .denote-tree-breadcrumbs button',{hasText:'All'}).click();
+ await expect(page).toHaveURL(/\?prefix=$/);
+ await expect(page.locator('#denote-tree .denote-tree-breadcrumbs')).toHaveCount(0);
+ await page.locator('#denote-toggle-library').click();
+ await page.locator('#denote-filter').fill('(and +work (not +done))');
+ await page.locator('#denote-toggle-library').click();
  await page.getByRole('button',{name:'Table',exact:true}).click();await expect(page.locator('#denote-table tbody tr')).toHaveCount(3);
  await page.locator('#denote-table .denote-table-search input').fill('');await expect(page.locator('#denote-table tbody tr')).toHaveCount(5);
  await page.getByRole('group',{name:'Toggle columns'}).getByRole('button',{name:'id',exact:true}).click();await expect(page.locator('#denote-table th')).toHaveCount(3);
@@ -43,7 +75,8 @@ test('desktop tree, filtering, table, reader, history and live websocket',async(
 });
 test('mobile tabs, content search, subset, capture and origin rejection',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto(base+'/tree/7a');
- await expect(page.locator('#denote-tree details')).toHaveCount(4);
+ await expect(page.locator('#denote-tree .denote-tree-item')).toHaveCount(4);
+ await expect(page.locator('#denote-tree details.denote-tree-branch')).toHaveCount(1);
  await page.locator('#denote-toggle-library').click();
  await expect(page.locator('#denote-content-search')).toBeVisible();
  await page.locator('#denote-content-query').fill('needle');await page.locator('#denote-content-search button').click();await expect(page.locator('#denote-results a')).toHaveCount(1);
@@ -55,7 +88,7 @@ test('mobile tabs, content search, subset, capture and origin rejection',async({
 });
 
 test('subset back and forward preserve history',async({page})=>{
- await page.goto(base+'/tree/7a');await expect(page.locator('#denote-tree details')).toHaveCount(4);
+ await page.goto(base+'/tree/7a');await expect(page.locator('#denote-tree .denote-tree-item')).toHaveCount(4);
  await page.locator('#denote-toggle-library').click();
  const scope=page.locator('#denote-scope');await scope.fill('7a2');await scope.press('Tab');await expect(page).toHaveURL(/prefix=7a2$/);
  await scope.fill('7a');await scope.press('Tab');await expect(page).toHaveURL(/prefix=7a$/);

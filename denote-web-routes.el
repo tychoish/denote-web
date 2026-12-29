@@ -27,6 +27,14 @@ or `both'."
                  (const :tag "localStorage only" local-storage))
   :group 'denote-web)
 
+(defcustom denote-web-tree-initial-state 'collapsed
+  "Default expansion state for sidebar tree branches with no saved state.
+`collapsed' starts with only top-level nodes visible until expanded.
+`expanded' opens every branch on first visit."
+  :type '(choice (const :tag "Collapsed" collapsed)
+                 (const :tag "Expanded" expanded))
+  :group 'denote-web)
+
 (defun denote-web-routes--cookie-value (request name)
   "Return cookie NAME from REQUEST's Cookie header, or nil."
   (when-let* ((header (and request (webx-request-header request "Cookie")))
@@ -258,6 +266,7 @@ Rejects traversal segments and path separators."
                 (data-library-collapsed . "true")
                 (data-controls-display . ,controls-display)
                 (data-display-persistence . ,display-persistence)
+                (data-tree-initial . ,(symbol-name denote-web-tree-initial-state))
                 (data-show-series . ,(symbol-name denote-web-show-series)))
                (noscript nil
                          (p nil (a ((href . ,(concat prefix "/browse")))
