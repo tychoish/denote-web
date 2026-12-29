@@ -21,7 +21,7 @@
         (webx-apps--server 'existing-server))
     (webx-apps-register 'other :prefix "/other")
     (denote-web-register)
-    (denote-web-stop)
+    (webx-apps-unregister 'denote)
     (should-not (webx-apps-get 'denote))
     (should (webx-apps-get 'other))
     (should (eq webx-apps--server 'existing-server))))

@@ -8,8 +8,9 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; A mountable Denote browser.  Register explicitly with `denote-web-register'.
-;; Loading this library does not start or modify the shared webx server.
+;; A mountable Denote browser registered with the shared `webx-apps'
+;; lifecycle registry.  Loading this library registers the descriptor
+;; without starting the server, hooks, or caches.
 
 ;;; Code:
 
@@ -42,19 +43,8 @@
   "Whether notes without a sequence identifier are included in rendered views."
   :type 'boolean)
 
-;;;###autoload
-(defun denote-web-register ()
-  "Register Denote routes with the shared webx app registry."
-  (webx-apps-register
-   'denote :title "Denote" :prefix denote-web-prefix
-   :description "Browse and search Denote notes"
-   :static-dir (expand-file-name "assets/dist" denote-web--directory)
-   :routes (denote-web-routes)))
-
-;;;###autoload
-(defun denote-web-start ()
-  "Register Denote and start webx unless its shared server is running."
-  (interactive)
+(defun denote-web--on-start (_hub)
+  "Initialize Denote index, hooks, and warm caches when webx starts the app."
   (denote-web-cache-load)
   (denote-web-index-build)
   (denote-web-index-install-hooks)
@@ -64,15 +54,10 @@
             #'denote-web-routes-index-updated)
   (add-hook 'denote-web-after-index-update-functions
             #'denote-web-render-invalidate-cache)
-  (denote-web-register)
-  (unless webx-apps--server
-    (webx-apps-start))
   (denote-web-cache-warmup denote-web-prefix))
 
-;;;###autoload
-(defun denote-web-stop ()
-  "Unmount Denote from webx."
-  (interactive)
+(defun denote-web--on-stop ()
+  "Stop Denote workers, persist cache, and remove hooks when webx stops the app."
   (denote-web-cache-stop-workers)
   (denote-web-cache-save)
   (denote-web-index-remove-hooks)
@@ -80,15 +65,29 @@
   (remove-hook 'denote-web-after-index-update-functions
                #'denote-web-routes-index-updated)
   (remove-hook 'denote-web-after-index-update-functions
-               #'denote-web-render-invalidate-cache)
-  (webx-apps-unregister 'denote))
+               #'denote-web-render-invalidate-cache))
+
+;;;###autoload
+(defun denote-web-register ()
+  "Register Denote routes and lifecycle hooks with the shared webx app registry."
+  (webx-apps-register
+   'denote :title "Denote" :prefix denote-web-prefix
+   :description "Browse and search Denote notes"
+   :static-dir (expand-file-name "assets/dist" denote-web--directory)
+   :routes (denote-web-routes)
+   :on-start #'denote-web--on-start
+   :on-stop #'denote-web--on-stop))
 
 ;;;###autoload
 (defun denote-web-open-browser ()
-  "Start Denote if necessary and open its browser page."
+  "Ensure Denote is registered and active on webx, then open its browser page."
   (interactive)
-  (denote-web-start)
+  (unless (webx-apps-get 'denote)
+    (denote-web-register))
+  (webx-apps-start-app 'denote)
   (webx-apps-open 'denote))
+
+(denote-web-register)
 
 (declare-function webx-build-frontend "webx-build" (&optional directory))
 (declare-function webx-check-frontend "webx-build" (&optional directory))

@@ -19,19 +19,7 @@
 (defun denote-web-ui-font-head (&optional manual)
   "Return Google Fonts links with swap rendering and local fallbacks.
 MANUAL requests only the monospaced family for the plain reading view."
-  (if manual
-      (webx-view-font-head :mono-only t)
-    ;; Keep Source Sans 3 alongside webx's Source Code Pro + Source Serif 4;
-    ;; `webx-view-font-head' omits Source Sans 3, which the sans toggle uses.
-    `((link ((rel . "preconnect") (href . "https://fonts.googleapis.com")))
-      (link ((rel . "preconnect") (href . "https://fonts.gstatic.com")
-             (crossorigin . "anonymous")))
-      (link ((rel . "stylesheet")
-             (href . ,(concat "https://fonts.googleapis.com/css2?"
-                              "family=Source+Code+Pro:wght@400;500;600&"
-                              "family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&"
-                              "family=Source+Serif+4:ital,wght@0,400;0,500;0,600;0,700;1,400"
-                              "&display=swap")))))))
+  (webx-view-font-head :mono-only manual))
 
 (defun denote-web-ui-styles ()
   "Return responsive note-browser CSS rules."

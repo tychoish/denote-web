@@ -40,8 +40,8 @@
     (unwind-protect
         (progn
           (write-region "#+title: Old\nReadable body\n" nil path nil 'silent)
+          (denote-web-register)
           (webx-apps-start :port 0 :mode 'local-only)
-          (denote-web-start)
           (let ((port (webx-server-port webx-apps--server)))
             (should (string-match-p "HTTP/1.1 200 "
                                     (test-denote-web-http--request port "/denote/n/20261226T090000")))
@@ -56,7 +56,6 @@
                                     (test-denote-web-http--request port "/denote/api/index.json")))
             (should (string-match-p "HTTP/1.1 403 "
                                     (test-denote-web-http--request port "/denote/api/notes" "POST")))))
-      (denote-web-stop)
       (webx-apps-stop)
       (seq-do (lambda (buffer)
                 (when-let* ((file (buffer-file-name buffer)))

@@ -30,8 +30,8 @@
    ("20261226T100002==7a2--second__work.org" . "#+title: Second\nSecond body\n")
    ("20261226T100003==7a10--tenth__done.org" . "#+title: Tenth\nTenth body\n")
    ("20261226T100004--unsequenced__work.org" . "#+title: Unsequenced\nUnsequenced body\n")))
+(denote-web-register)
 (webx-apps-start :host "127.0.0.1" :port (string-to-number (or (getenv "DENOTE_WEB_TEST_PORT") "0")) :mode 'local-only)
-(denote-web-start)
 (defun denote-web-browser-markdown-fixture (_request)
   "Create Markdown fixtures only in the owned browser-test directory."
   (with-temp-file (expand-file-name "20261226T110000==9m--yaml__markdown.md" denote-directory)
