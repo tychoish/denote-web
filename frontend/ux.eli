@@ -92,6 +92,8 @@
           (lambda (value)
             (let ((next (if (= value "dark") "dark" "light")))
               (js-call (get runtime :mobile) :setTheme next root)
+              (when (get doc :documentElement)
+                (js-call (get runtime :mobile) :setTheme next (get doc :documentElement)))
               (js-call themeButtons :forEach
                 (lambda (button)
                   (let ((selected (= (js-call button :getAttribute "data-theme-choice") next)))
