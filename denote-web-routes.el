@@ -95,15 +95,55 @@ Rejects traversal segments and path separators."
                  :request-id req-id :filename filename :status 404)
       (webx-error 404 "Unknown note source"))))
 
+(defun denote-web-routes--note-created-time (id)
+  "Decode Denote identifier ID (`YYYYMMDDTHHMMSS') to an Emacs time, or nil."
+  (when (and (stringp id)
+             (string-match "\\`\\([0-9]\\{4\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)T\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)" id))
+    (ignore-errors
+      (encode-time (string-to-number (match-string 6 id))
+                   (string-to-number (match-string 5 id))
+                   (string-to-number (match-string 4 id))
+                   (string-to-number (match-string 3 id))
+                   (string-to-number (match-string 2 id))
+                   (string-to-number (match-string 1 id))))))
+
+(defun denote-web-routes--note-created (id)
+  "Format Denote identifier ID creation timestamp, or nil."
+  (when-let* ((time (denote-web-routes--note-created-time id)))
+    (format-time-string "%Y-%m-%d %H:%M" time)))
+
+(defun denote-web-routes--note-age (id)
+  "Return human-readable age string for Denote identifier ID, or nil."
+  (when-let* ((time (denote-web-routes--note-created-time id)))
+    (let ((days (max 0 (floor (/ (float-time (time-subtract (current-time) time))
+                                 86400.0)))))
+      (cond
+       ((= days 0) "today")
+       ((< days 30) (format "%dd" days))
+       ((< days 365) (format "%dmo" (floor (/ days 30.0))))
+       (t (format "%dy" (floor (/ days 365.0))))))))
+
+(defun denote-web-routes--word-count (html)
+  "Return approximate plain-text word count of rendered HTML string."
+  (let* ((text (replace-regexp-in-string "<[^>]+>" " " (or html "")))
+         (text (replace-regexp-in-string "&[a-zA-Z0-9#]+;" " " text))
+         (words (split-string text "[[:space:]]+" t)))
+    (length words)))
+
 (defun denote-web-routes--public-note (note)
   "Convert indexed NOTE to a JSON-safe public representation."
-  (list :id (plist-get note :id) :title (plist-get note :title)
-        :sequence (or (plist-get note :sequence) "")
-        :filename (file-name-nondirectory (or (plist-get note :path) ""))
-        :directory (file-name-directory (or (plist-get note :path) ""))
-        :modified (when-let* ((time (car (plist-get note :mtime))))
-                    (format-time-string "%Y-%m-%d %H:%M" time))
-        :tags (vconcat (plist-get note :tags))))
+  (let ((id (plist-get note :id))
+        (links (plist-get note :links)))
+    (list :id id :title (plist-get note :title)
+          :sequence (or (plist-get note :sequence) "")
+          :filename (file-name-nondirectory (or (plist-get note :path) ""))
+          :directory (file-name-directory (or (plist-get note :path) ""))
+          :created (denote-web-routes--note-created id)
+          :age (denote-web-routes--note-age id)
+          :linkCount (length links)
+          :modified (when-let* ((time (car (plist-get note :mtime))))
+                      (format-time-string "%Y-%m-%d %H:%M" time))
+          :tags (vconcat (plist-get note :tags)))))
 
 (defvar denote-dash-saved-views)
 (declare-function denote-dash-view-name "denote-dash" (view))
@@ -187,8 +227,19 @@ Rejects traversal segments and path separators."
                (series (denote-web-render-series id))
                (frontmatter (denote-web-render-frontmatter id))
                (html (denote-web-render-note id prefix))
+               (word-count (denote-web-routes--word-count html))
+               (link-count (length (plist-get note :links)))
+               (backlink-count (length backlinks))
+               (stats (list :created (denote-web-routes--note-created id)
+                            :age (denote-web-routes--note-age id)
+                            :modified (when-let* ((time (car (plist-get note :mtime))))
+                                        (format-time-string "%Y-%m-%d %H:%M" time))
+                            :wordCount word-count
+                            :linkCount link-count
+                            :backlinkCount backlink-count))
                (resp (webx-json
                       (list :note (denote-web-routes--public-note note)
+                            :stats stats
                             :backlinks (vconcat (seq-map #'denote-web-routes--public-note backlinks))
                             :breadcrumbs (vconcat (seq-map #'denote-web-routes--public-note breadcrumbs))
                             :series (vconcat (seq-map #'denote-web-routes--public-note series))
@@ -197,7 +248,6 @@ Rejects traversal segments and path separators."
                (dur-ms (denote-web-routes--request-duration-ms request))
                (payload-bytes (denote-web-routes--utf8-bytes (webx-response-body resp)))
                (html-bytes (denote-web-routes--utf8-bytes html))
-               (backlink-count (length backlinks))
                (breadcrumb-count (length breadcrumbs))
                (series-count (length series))
                (query-raw (when query
@@ -276,6 +326,7 @@ Rejects traversal segments and path separators."
                             (data-display-persistence . ,display-persistence)
                             (data-tree-initial . ,(symbol-name denote-web-tree-initial-state))
                             (data-show-series . ,(symbol-name denote-web-show-series))
+                            (data-show-metadata . "true")
                             ,(when reader-max-width
                                `(style . ,(format "--denote-reader-max-width:%s" reader-max-width)))))))
     (if (and id (not (denote-web-index-get id)))
@@ -324,56 +375,19 @@ Rejects traversal segments and path separators."
                             (aria-label . "Find a note") (title . "Find a note (Ctrl / ⌘ K)"))
                            ,@(webx-control-content "⌕" "Find")
                            (kbd ((class . "webx-keyboard-hint")) "⌘K"))
-                   (details ((id . "denote-theme") (class . "webx-display-menu"))
-                            (summary ((id . "denote-display-trigger") (class . "webx-display-trigger")
-                                      (aria-label . "Display settings") (title . "Display settings"))
-                                     ,@(webx-control-content "◐" "Display"))
-                            (div ((class . "webx-display-popover") (role . "menu")
-                                  (aria-label . "Display settings"))
-                                 (div ((class . "webx-display-group") (role . "group")
-                                       (aria-label . "Theme"))
-                                      (span ((class . "webx-display-heading")) "Theme")
-                                      (div ((class . "webx-display-options"))
-                                           (button ((id . "denote-theme-light") (type . "button")
-                                                    (role . "menuitemradio")
-                                                    (data-webx-theme-choice . "light")
-                                                    (aria-checked . "true")
-                                                    (aria-pressed . "true")) "Light")
-                                           (button ((id . "denote-theme-dark") (type . "button")
-                                                    (role . "menuitemradio")
-                                                    (data-webx-theme-choice . "dark")
-                                                    (aria-checked . "false")
-                                                    (aria-pressed . "false")) "Dark")))
-                                 (div ((class . "webx-display-group") (role . "group")
-                                       (aria-label . "Font"))
-                                      (span ((class . "webx-display-heading")) "Font")
-                                      (div ((class . "webx-display-options"))
-                                           (button ((id . "denote-font-serif") (type . "button")
-                                                    (role . "menuitemradio")
-                                                    (data-webx-font-choice . "serif")
-                                                    (aria-checked . "true")
-                                                    (aria-pressed . "true")) "Serif")
-                                           (button ((id . "denote-font-sans") (type . "button")
-                                                    (role . "menuitemradio")
-                                                    (data-webx-font-choice . "sans")
-                                                    (aria-checked . "false")
-                                                    (aria-pressed . "false")) "Sans")))
-                                 (div ((class . "webx-display-group") (role . "group")
-                                       (aria-label . "Controls"))
-                                      (span ((class . "webx-display-heading")) "Controls")
-                                      (div ((class . "webx-display-options webx-display-options--three"))
-                                           (button ((id . "denote-controls-icons") (type . "button")
-                                                    (role . "menuitemradio")
-                                                    (data-webx-controls-choice . "icons")
-                                                    (aria-checked . ,(if (string= controls-display "icons") "true" "false"))) "Icons")
-                                           (button ((id . "denote-controls-labels") (type . "button")
-                                                    (role . "menuitemradio")
-                                                    (data-webx-controls-choice . "labels")
-                                                    (aria-checked . ,(if (string= controls-display "labels") "true" "false"))) "Labels")
-                                           (button ((id . "denote-controls-both") (type . "button")
-                                                    (role . "menuitemradio")
-                                                    (data-webx-controls-choice . "both")
-                                                    (aria-checked . ,(if (string= controls-display "both") "true" "false"))) "Both")))))))
+                   ,(webx-display-menu
+                     :id "denote-theme"
+                     :label "Display"
+                     :icon "◐"
+                     :controls-display controls-display
+                     :extra
+                     '((div ((class . "webx-display-group") (role . "group")
+                             (aria-label . "Layout"))
+                            (span ((class . "webx-display-heading")) "Layout")
+                            (label ((class . "webx-display-toggle"))
+                                   (input ((id . "denote-opt-metadata") (type . "checkbox")
+                                           (checked . "checked")))
+                                   "Show note metadata box"))))))
                (aside ((id . "denote-library") (class . "denote-toolbar")
                        (aria-label . "Filter notes"))
                       (h2 nil "Filter")
@@ -419,8 +433,9 @@ Rejects traversal segments and path separators."
                     (section ((id . "denote-table") (data-webx-panel . "table") (aria-label . "Note table")) " ")
                     (article ((id . "denote-reader") (data-webx-panel . "reader")) ""))
                ,(webx-command-menu
-                 :id "denote-palette" :title "Find a note…"
-                 :search-label "Search titles, sequences and tags"))
+                 :id "denote-palette" :title "Find a note, view, or setting…"
+                 :search-label "Search notes, views, and settings"
+                 :preview t))
          :styles (list (webx-view-stylesheet) (denote-web-ui-styles))))))))
 
 (defun denote-web-routes--search-command (query)

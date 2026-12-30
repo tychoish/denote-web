@@ -242,11 +242,11 @@ test('Source font stacks preserve serif nested prose and mono code without netwo
    }
    for(const selector of ['#font-probes code','#font-probes pre','.denote-metadata dd','.denote-sequence'])await expect(page.locator(selector).first()).toHaveCSS('font-family',/Source Code Pro.*monospace$/);
    await expect(page.locator('#denote-filter')).toHaveCSS('font-family',/Source Serif 4.*serif$/);
-   await page.locator('#denote-display-trigger').click();
-   await page.locator('#denote-font-sans').click();
+   await page.locator('#denote-theme-trigger').click();
+   await page.locator('[data-webx-font-choice="sans"]').click();
    await expect(page.locator('#denote-filter')).toHaveCSS('font-family',/Source Sans 3.*sans-serif$/);
-   await page.locator('#denote-font-serif').click();
-   await page.locator('#denote-display-trigger').click();
+   await page.locator('[data-webx-font-choice="serif"]').click();
+   await page.locator('#denote-theme-trigger').click();
    // CSS family names can look correct while inheritance renders another face.
    const session=await context.newCDPSession(page);await session.send('DOM.enable');await session.send('CSS.enable');
    const {root}=await session.send('DOM.getDocument');const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#font-probes p'});
@@ -266,14 +266,14 @@ test('new UI: empty reader, backlinks, series, src link, display mode, and launc
  await expect(page.locator('#denote-toggle-library')).toContainText('Filter');
  await expect(page.locator('#denote-toggle-table')).toContainText('Table');
  // Display mode Icons / Labels / Both persists via cookie (verified with localStorage cleared)
- await page.locator('#denote-display-trigger').click();
- await page.locator('#denote-controls-icons').click();
+ await page.locator('#denote-theme-trigger').click();
+ await page.locator('[data-webx-controls-choice="icons"]').click();
  await expect(page.locator('#denote-app')).toHaveAttribute('data-controls-display','icons');
  await page.evaluate(()=>localStorage.removeItem('denote-controls-display'));
  await page.reload();
  await expect(page.locator('#denote-app')).toHaveAttribute('data-controls-display','icons');
- await page.locator('#denote-display-trigger').click();
- await page.locator('#denote-controls-both').click();
+ await page.locator('#denote-theme-trigger').click();
+ await page.locator('[data-webx-controls-choice="both"]').click();
  // Note with zero backlinks hides .denote-backlinks; series hidden when tree visible, shown when collapsed; reader Text/Raw + metadata src links
  await page.goto(base+'/n/20261226T100002');
  await expect(page.locator('#denote-reader h1')).toContainText('Second');
