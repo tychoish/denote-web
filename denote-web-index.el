@@ -39,10 +39,12 @@
                 (when (equal (org-element-property :type link) "denote")
                   (car (split-string (org-element-property :path link) "::")))))))
      (t
-      (let ((targets nil))
+      (let ((targets nil)
+            (re (concat "denote:" denote-date-identifier-regexp)))
         (goto-char (point-min))
-        (while (re-search-forward "denote:\\([0-9]\\{8\\}T[0-9]\\{6\\}\\)" nil t)
-          (push (match-string 1) targets))
+        (while (re-search-forward re nil t)
+          (when-let* ((id (denote-extract-id-from-string (match-string 0))))
+            (push id targets)))
         (delete-dups targets))))))
 
 (defun denote-web-index--title (path)
@@ -65,7 +67,7 @@
       (list :id id :path (expand-file-name path)
             :title (denote-web-index--title path)
             :sequence (or (denote-retrieve-filename-signature path) "")
-            :tags (split-string (or (denote-retrieve-filename-keywords path) "") "_" t)
+            :tags (denote-retrieve-filename-keywords-as-list path)
             :mtime mtime :links (denote-web-index--links path)))))
 
 (defun denote-web-index-build (&rest _ignored)

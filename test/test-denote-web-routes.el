@@ -394,5 +394,15 @@
                 (should (numberp (plist-get hev :duration-ms)))))))
       (delete-directory directory t))))
 
+(ert-deftest denote-web-routes-word-count-and-created-time ()
+  (should (= 0 (denote-web-routes--word-count "")))
+  (should (= 0 (denote-web-routes--word-count nil)))
+  (should (= 4 (denote-web-routes--word-count
+                "<p>Hello&nbsp;world</p><script>ignore me</script><p>Two <em>more</em></p>")))
+  (should (= 2 (denote-web-routes--word-count
+                "<p data-attr=\"a > b\">One two</p>")))
+  (should (denote-web-routes--note-created-time "20261226T090000"))
+  (should-not (denote-web-routes--note-created-time "not-a-timestamp")))
+
 (provide 'test-denote-web-routes)
 ;;; test-denote-web-routes.el ends here

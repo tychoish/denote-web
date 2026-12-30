@@ -4,6 +4,7 @@
 ;; owns Denote front matter, stable links and heading identities.
 ;;; Code:
 (require 'cl-lib)
+(require 'denote)
 (require 'dom)
 (require 'map)
 (require 'subr-x)
@@ -86,6 +87,32 @@ delimiters."
   (dolist (child (commonmark-gfm-node-children node))
     (denote-web-markdown--walk child function)))
 
+(defun denote-web-markdown--denote-id-end (rest sep-pos hash-pos)
+  "Return index where the Denote identifier ends inside REST."
+  (cond
+   ((and sep-pos hash-pos) (min sep-pos hash-pos))
+   (sep-pos sep-pos)
+   (hash-pos hash-pos)
+   (t (length rest))))
+
+(defun denote-web-markdown--parse-denote-destination (destination)
+  "Parse a `denote:' DESTINATION into (ID . SEARCH), or nil.
+Uses `denote-extract-id-from-string' so identifier syntax stays owned
+by Denote."
+  (when (and (stringp destination) (string-prefix-p "denote:" destination))
+    (let* ((rest (substring destination (length "denote:")))
+           (sep-pos (string-search "::" rest))
+           (hash-pos (string-search "#" rest))
+           (id-end (denote-web-markdown--denote-id-end rest sep-pos hash-pos))
+           (id-part (substring rest 0 id-end))
+           (id (denote-extract-id-from-string id-part)))
+      (when (and id (equal id id-part))
+        (cons id (cond
+                  ((and sep-pos (= id-end sep-pos))
+                   (substring rest (+ sep-pos 2)))
+                  ((and hash-pos (= id-end hash-pos))
+                   (substring rest hash-pos))))))))
+
 (defun denote-web-markdown-links ()
   "Return Denote IDs from actual Markdown links in the current buffer.
 Code examples and front matter do not create backlinks."
@@ -93,26 +120,23 @@ Code examples and front matter do not create backlinks."
     (denote-web-markdown--walk
      (denote-web-markdown--ast)
      (lambda (node)
-       (let ((destination (commonmark-gfm-node-attr node 'destination)))
-         (when (and (eq (commonmark-gfm-node-type node) 'link) destination
-                    (string-match "\\`denote:\\([0-9]\\{8\\}T[0-9]\\{6\\}\\)\\(?:$\\|::\\|#\\)" destination))
-           (push (match-string 1 destination) targets)))))
+       (when (eq (commonmark-gfm-node-type node) 'link)
+         (when-let* ((parsed (denote-web-markdown--parse-denote-destination
+                              (commonmark-gfm-node-attr node 'destination))))
+           (push (car parsed) targets)))))
     (delete-dups targets)))
 
 (defun denote-web-markdown--target (destination prefix)
   "Resolve Denote DESTINATION to an ID and web URL under PREFIX."
-  (when (and destination
-             (string-match "\\`denote:\\([0-9]\\{8\\}T[0-9]\\{6\\}\\)\\(?:::\\(.*\\)\\|#\\(.*\\)\\)?\\'" destination))
-    (let* ((id (match-string 1 destination))
-           (search (or (match-string 2 destination)
-                       (when (match-string 3 destination)
-                         (concat "#" (match-string 3 destination)))))
+  (when-let* ((parsed (denote-web-markdown--parse-denote-destination destination)))
+    (let* ((id (car parsed))
+           (search (cdr parsed))
            (anchor (denote-web-render--search-anchor
                     id (when search
                          (decode-coding-string (url-unhex-string search) 'utf-8)))))
       (list :id id :href (concat prefix "/n/" id
-                                (unless (string-empty-p anchor)
-                                  (concat "#" (url-hexify-string anchor))))))))
+                                 (unless (string-empty-p anchor)
+                                   (concat "#" (url-hexify-string anchor))))))))
 
 (defun denote-web-markdown--links (document prefix)
   "Annotate native note anchors in DOCUMENT under mount PREFIX."

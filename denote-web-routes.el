@@ -97,15 +97,8 @@ Rejects traversal segments and path separators."
 
 (defun denote-web-routes--note-created-time (id)
   "Decode Denote identifier ID (`YYYYMMDDTHHMMSS') to an Emacs time, or nil."
-  (when (and (stringp id)
-             (string-match "\\`\\([0-9]\\{4\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)T\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)" id))
-    (ignore-errors
-      (encode-time (string-to-number (match-string 6 id))
-                   (string-to-number (match-string 5 id))
-                   (string-to-number (match-string 4 id))
-                   (string-to-number (match-string 3 id))
-                   (string-to-number (match-string 2 id))
-                   (string-to-number (match-string 1 id))))))
+  (when (stringp id)
+    (ignore-errors (denote-valid-date-p id))))
 
 (defun denote-web-routes--note-created (id)
   "Format Denote identifier ID creation timestamp, or nil."
@@ -123,12 +116,30 @@ Rejects traversal segments and path separators."
        ((< days 365) (format "%dmo" (floor (/ days 30.0))))
        (t (format "%dy" (floor (/ days 365.0))))))))
 
+(defun denote-web-routes--dom-words-text (node)
+  "Collect visible text from parsed DOM NODE with block boundaries separated."
+  (cond
+   ((stringp node) node)
+   ((not (consp node)) "")
+   ((memq (dom-tag node) '(script style)) "")
+   (t
+    (let ((sep (if (memq (dom-tag node)
+                         '(a abbr b cite code del em i kbd mark q s samp small span strong sub sup u))
+                   "" " ")))
+      (concat sep
+              (mapconcat #'denote-web-routes--dom-words-text (dom-children node) "")
+              sep)))))
+
 (defun denote-web-routes--word-count (html)
   "Return approximate plain-text word count of rendered HTML string."
-  (let* ((text (replace-regexp-in-string "<[^>]+>" " " (or html "")))
-         (text (replace-regexp-in-string "&[a-zA-Z0-9#]+;" " " text))
-         (words (split-string text "[[:space:]]+" t)))
-    (length words)))
+  (if (and (stringp html) (not (string-empty-p html)))
+      (let* ((document (with-temp-buffer
+                         (insert html)
+                         (libxml-parse-html-region (point-min) (point-max))))
+             (body (or (car (dom-by-tag document 'body)) document))
+             (text (denote-web-routes--dom-words-text body)))
+        (length (split-string text "[[:space:]\u00a0]+" t)))
+    0))
 
 (defun denote-web-routes--public-note (note)
   "Convert indexed NOTE to a JSON-safe public representation."
