@@ -69,101 +69,48 @@
                            (not (js-call libraryToggle :contains target)))
                   (funcall setLibraryOpen false)))))))
       (let* ((displayMenu (js-call doc :getElementById "denote-theme"))
-             (themeButtons (js-call doc :querySelectorAll "[data-theme-choice]"))
-             (fontButtons (js-call doc :querySelectorAll "[data-font-choice]"))
-             (controlsButtons (js-call doc :querySelectorAll "[data-controls-choice]"))
              (persistence (or (js-call root :getAttribute "data-display-persistence") "both"))
              (useCookie (or (= persistence "cookie") (= persistence "both")))
              (useStorage (or (= persistence "local-storage") (= persistence "both")))
              (readCookie (lambda (name)
-                           (let ((parts (js-call (or (get doc :cookie) "") :split ";")))
-                             (let ((found nil))
-                               (js-call parts :forEach
-                                 (lambda (part)
-                                   (let* ((trimmed (js-call part :trim))
-                                          (prefixStr (str name "=")))
-                                     (when (js-call trimmed :startsWith prefixStr)
-                                       (setq found (js-call trimmed :slice (js-length prefixStr)))))))
-                               found))))
-             (applyTheme nil)
-             (applyFont nil)
-             (applyControls nil))
-        (setq applyTheme
-          (lambda (value)
-            (let ((next (if (= value "dark") "dark" "light")))
-              (js-call (get runtime :mobile) :setTheme next root)
-              (when (get doc :documentElement)
-                (js-call (get runtime :mobile) :setTheme next (get doc :documentElement)))
-              (js-call themeButtons :forEach
-                (lambda (button)
-                  (let ((selected (= (js-call button :getAttribute "data-theme-choice") next)))
-                    (js-call button :setAttribute "aria-checked" (if selected "true" "false"))
-                    (js-call button :setAttribute "aria-pressed" (if selected "true" "false")))))
-              (try (js-call (get win :localStorage) :setItem "denote-theme" next) (catch _error nil)))))
-        (setq applyFont
-          (lambda (value)
-            (let ((next (if (= value "sans") "sans" "serif")))
-              (js-call root :setAttribute "data-font" next)
-              (js-call fontButtons :forEach
-                (lambda (button)
-                  (let ((selected (= (js-call button :getAttribute "data-font-choice") next)))
-                    (js-call button :setAttribute "aria-checked" (if selected "true" "false"))
-                    (js-call button :setAttribute "aria-pressed" (if selected "true" "false")))))
-              (try (js-call (get win :localStorage) :setItem "denote-font" next) (catch _error nil)))))
-        (setq applyControls
-          (lambda (value persist)
-            (let ((next (if (js-call (js-array "icons" "labels" "both") :includes value) value "both")))
-              (js-call root :setAttribute "data-controls-display" next)
-              (js-call controlsButtons :forEach
-                (lambda (button)
-                  (let ((selected (= (js-call button :getAttribute "data-controls-choice") next)))
-                    (js-call button :setAttribute "aria-checked" (if selected "true" "false"))
-                    (js-call button :setAttribute "aria-pressed" (if selected "true" "false")))))
-              (when persist
-                (when useCookie
-                  (try (put doc :cookie (str "denote-controls-display=" next "; path=" prefix "/; max-age=31536000; SameSite=Lax"))
-                    (catch _error nil)))
-                (when useStorage
-                  (try (js-call (get win :localStorage) :setItem "denote-controls-display" next)
-                    (catch _error nil)))))))
-        (let ((savedTheme "light")
-              (savedFont "serif")
-              (cookieControls (when useCookie (funcall readCookie "denote-controls-display")))
-              (savedControls (or (js-call root :getAttribute "data-controls-display") "both")))
-          (try (setq savedTheme (or (js-call (get win :localStorage) :getItem "denote-theme") "light")) (catch _error nil))
-          (try (setq savedFont (or (js-call (get win :localStorage) :getItem "denote-font") "serif")) (catch _error nil))
-          (if cookieControls
-            (setq savedControls cookieControls)
-            (when useStorage
-              (try (let ((s (js-call (get win :localStorage) :getItem "denote-controls-display")))
-                     (when s (setq savedControls s)))
-                (catch _error nil))))
-          (funcall applyTheme savedTheme)
-          (funcall applyFont savedFont)
-          (funcall applyControls savedControls false))
-        (js-call domMod :bindToggleGroup themeButtons "data-theme-choice"
-          (lambda (value _btn) (funcall applyTheme value))
-          (js-object :ariaChecked t))
-        (js-call domMod :bindToggleGroup fontButtons "data-font-choice"
-          (lambda (value _btn) (funcall applyFont value))
-          (js-object :ariaChecked t))
-        (js-call domMod :bindToggleGroup controlsButtons "data-controls-choice"
-          (lambda (value _btn) (funcall applyControls value t))
-          (js-object :ariaChecked t))
-        (when displayMenu
-          (js-call doc :addEventListener "keydown"
-            (lambda (event)
-              (when (and (= (get event :key) "Escape") (get displayMenu :open))
-                (put displayMenu :open false)
-                (js-call displayMenu :removeAttribute "open")
-                (let ((trigger (js-call displayMenu :querySelector "summary")))
-                  (when trigger (js-call trigger :focus))))))
-          (js-call doc :addEventListener "click"
-            (lambda (event)
-              (when (and (get displayMenu :open) (get event :target)
-                         (not (js-call displayMenu :contains (get event :target))))
-                (put displayMenu :open false)
-                (js-call displayMenu :removeAttribute "open"))))))
+                           (let ((parts (js-call (or (get doc :cookie) "") :split ";"))
+                                 (found nil))
+                             (js-call parts :forEach
+                               (lambda (part)
+                                 (let* ((trimmed (js-call part :trim))
+                                        (prefixStr (str name "=")))
+                                   (when (js-call trimmed :startsWith prefixStr)
+                                     (setq found (js-call trimmed :slice (js-length prefixStr)))))))
+                             found)))
+             (readStorage (lambda (key)
+                            (try (js-call (get win :localStorage) :getItem key) (catch _error nil))))
+             (writeStorage (lambda (key value)
+                             (try (js-call (get win :localStorage) :setItem key value) (catch _error nil)))))
+        (js-call (get runtime :mobile) :initDisplayMenu
+          (js-object
+            :document doc
+            :window win
+            :root root
+            :extraRoot (get doc :documentElement)
+            :menu displayMenu
+            :restore (lambda (attr)
+                       (cond
+                        ((= attr "data-theme") (funcall readStorage "denote-theme"))
+                        ((= attr "data-font") (funcall readStorage "denote-font"))
+                        ((= attr "data-controls-display")
+                         (or (when useCookie (funcall readCookie "denote-controls-display"))
+                             (when useStorage (funcall readStorage "denote-controls-display"))))
+                        (t nil)))
+            :onChange (lambda (attr value)
+                        (cond
+                         ((= attr "data-theme") (funcall writeStorage "denote-theme" value))
+                         ((= attr "data-font") (funcall writeStorage "denote-font" value))
+                         ((= attr "data-controls-display")
+                          (when useCookie
+                            (try (put doc :cookie (str "denote-controls-display=" value "; path=" prefix "/; max-age=31536000; SameSite=Lax"))
+                              (catch _error nil)))
+                          (when useStorage
+                            (funcall writeStorage "denote-controls-display" value))))))))
       (let ((resizer (js-call doc :getElementById "denote-list-resizer"))
             (applyWidth nil)
             (clampWidth nil)
