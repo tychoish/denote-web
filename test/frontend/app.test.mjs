@@ -1,23 +1,24 @@
-import { test, expect } from "bun:test";
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import { initialState, shouldRefreshMessage, boot } from "../../assets/dist/denote-app.mjs";
 test("starts in read-only tree browsing state", () => {
-  expect(initialState()).toEqual({tab: "tree", query: "", notes: []});
+  assert.deepStrictEqual(initialState(), {tab: "tree", query: "", notes: []});
 });
 test("ignores websocket control acks and refreshes on data updates", () => {
-  expect(shouldRefreshMessage('{"type":"subscribed","topic":"index-updated"}')).toBe(false);
-  expect(shouldRefreshMessage('{"type":"unsubscribed","topic":"sync-status"}')).toBe(false);
-  expect(shouldRefreshMessage('{"type":"pong"}')).toBe(false);
-  expect(shouldRefreshMessage('{"count":5}')).toBe(true);
-  expect(shouldRefreshMessage('{"status":"idle","inFlight":false}')).toBe(true);
-  expect(shouldRefreshMessage('not-json')).toBe(true);
+  assert.strictEqual(shouldRefreshMessage('{"type":"subscribed","topic":"index-updated"}'), false);
+  assert.strictEqual(shouldRefreshMessage('{"type":"unsubscribed","topic":"sync-status"}'), false);
+  assert.strictEqual(shouldRefreshMessage('{"type":"pong"}'), false);
+  assert.strictEqual(shouldRefreshMessage('{"count":5}'), true);
+  assert.strictEqual(shouldRefreshMessage('{"status":"idle","inFlight":false}'), true);
+  assert.strictEqual(shouldRefreshMessage('not-json'), true);
 });
 test("handles pre-parsed objects in shouldRefreshMessage", () => {
-  expect(shouldRefreshMessage({type: "subscribed", topic: "index-updated"})).toBe(false);
-  expect(shouldRefreshMessage({type: "unsubscribed", topic: "sync-status"})).toBe(false);
-  expect(shouldRefreshMessage({type: "pong"})).toBe(false);
-  expect(shouldRefreshMessage({count: 5})).toBe(true);
-  expect(shouldRefreshMessage({status: "idle", inFlight: false})).toBe(true);
-  expect(shouldRefreshMessage(null)).toBe(true);
+  assert.strictEqual(shouldRefreshMessage({type: "subscribed", topic: "index-updated"}), false);
+  assert.strictEqual(shouldRefreshMessage({type: "unsubscribed", topic: "sync-status"}), false);
+  assert.strictEqual(shouldRefreshMessage({type: "pong"}), false);
+  assert.strictEqual(shouldRefreshMessage({count: 5}), true);
+  assert.strictEqual(shouldRefreshMessage({status: "idle", inFlight: false}), true);
+  assert.strictEqual(shouldRefreshMessage(null), true);
 });
 test("surfaces module load failures through boot catch path", async () => {
   const status = {textContent: ""};
@@ -30,12 +31,12 @@ test("surfaces module load failures through boot catch path", async () => {
     }
   };
   await boot(doc, "/denote", () => Promise.reject(new Error("boom")));
-  expect(status.textContent).toBe("Failed to load application: boom");
-  expect(cacheStatus.textContent).toBe("Load failed · retry refresh");
+  assert.strictEqual(status.textContent, "Failed to load application: boom");
+  assert.strictEqual(cacheStatus.textContent, "Load failed · retry refresh");
 
   status.textContent = "";
   cacheStatus.textContent = "";
   await boot(doc, "/denote", () => Promise.reject("raw failure"));
-  expect(status.textContent).toBe("Failed to load application: raw failure");
-  expect(cacheStatus.textContent).toBe("Load failed · retry refresh");
+  assert.strictEqual(status.textContent, "Failed to load application: raw failure");
+  assert.strictEqual(cacheStatus.textContent, "Load failed · retry refresh");
 });

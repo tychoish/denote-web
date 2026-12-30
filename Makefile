@@ -1,0 +1,25 @@
+EMACS ?= emacs
+NODE ?= node
+WEBX_DIR ?= ../webx.el
+
+.PHONY: test build-frontend check-frontend lint-frontend test-frontend test-browser
+
+test:
+	$(EMACS) -Q --batch -L . -L $(WEBX_DIR) \
+	  $$(for f in test/test-*.el; do printf -- "-l %s " "$$f"; done) \
+	  -f ert-run-tests-batch-and-exit
+
+build-frontend:
+	$(EMACS) -Q --batch -L $(WEBX_DIR) --eval "(progn (require 'webx-build) (princ (webx-build-frontend default-directory)) (terpri))"
+
+check-frontend:
+	$(EMACS) -Q --batch -L $(WEBX_DIR) --eval "(progn (require 'webx-build) (princ (webx-check-frontend default-directory)))"
+
+lint-frontend:
+	$(EMACS) -Q --batch -L $(WEBX_DIR) --eval "(progn (require 'webx-build) (princ (webx-lint-frontend default-directory)))"
+
+test-frontend:
+	$(NODE) --test test/frontend/*.test.mjs
+
+test-browser:
+	$(EMACS) -Q --batch -L $(WEBX_DIR) --eval "(progn (require 'webx-build) (princ (webx-test-browser default-directory)))"

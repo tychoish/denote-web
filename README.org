@@ -89,12 +89,16 @@ WebSocket topics are =index-updated=, =note-renamed= and =sync-status=.
 :CUSTOM_ID: development
 :END:
 Run =make test= in an isolated Emacs with dependencies on EMACSLOADPATH.
-Sync tests also need magit-dash. =bun install --frozen-lockfile= installs
-pinned client tooling; =bun run check:eli=, =bun run build:eli= and =bun test=
-check the Eliscript modules and client unit tests. Browser assets and source
-maps in =assets/dist/= are included in the package recipe.
+Sync tests also need magit-dash. Build and check the Eliscript modules purely
+in Emacs via =webx-build.el= (no Node or Bun required): =make check-frontend=
+and =make build-frontend=. External unit tests run with =make test-frontend=
+(=node --test=) and optional =.eli= lint rules with =make lint-frontend=;
+=builder.el= discovers these =Makefile= targets automatically as an optional
+development dependency. Browser assets and source maps in =assets/dist/= are
+built during packaging/CI.
 
-=bun run test:browser= runs real Chromium against a separate batch Emacs,
+=make test-browser= (or =npm run test:browser= after =npm install=) runs real
+Chromium against a separate batch Emacs,
 temporary sample notes and an owned loopback listener on an ephemeral port.
 Set CHROMIUM_PATH for an alternate browser binary. Installed Emacs packages
 are used by default; DENOTE_WEB_PACKAGE_DIRECTORY can select another package
