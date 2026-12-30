@@ -20,7 +20,7 @@
   (defun mount (doc prefix runtime)
     (let* ((win (get doc :defaultView)) (root (js-call doc :getElementById "denote-app"))
            (state (js-call globalThis.Object :assign (initialState)
-                    (js-object :sort "sequence" :descending false :columns (js-array "sequence" "title" "tags" "id")
+                    (js-object :sort "sequence" :descending false :columns (js-array "sequence" "title" "tags")
                                :scope (or (js-call root :getAttribute "data-scope") "")
                                :depth 0 :current nil :request 0)))
            (input (js-call doc :getElementById "denote-filter"))

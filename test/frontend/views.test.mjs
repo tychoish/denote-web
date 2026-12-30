@@ -9,7 +9,7 @@ import {
   scopeBreadcrumbs,
   ancestorIdsFor,
 } from "../../assets/dist/tree.mjs";
-import { sortNotes } from "../../assets/dist/table.mjs";
+import { sortNotes, copyLinkURL } from "../../assets/dist/table.mjs";
 import { noteURL, textURL, srcURL, selectTab, parseDrawerPairs } from "../../assets/dist/reader.mjs";
 const parent = {id:"a",title:"Parent",sequence:"7a",tags:["context"]};
 const child = {id:"b",title:"Child",sequence:"7a10",tags:["work"]};
@@ -86,6 +86,11 @@ test('cycleNextState mirrors outline-cycle-buffer and skips redundant level for 
  expect(effectiveCycleState(entries,id=>id==='a')).toBe('children');
  expect(effectiveCycleState(entries,()=>true)).toBe('expanded');
  expect(effectiveCycleState(entries,id=>id==='b')).toBe('mixed');
+});
+test('copyLinkURL resolves absolute note URL when document location exists',()=>{
+ const doc={defaultView:{location:{href:'https://notes.example/denote/'}}};
+ expect(copyLinkURL(doc,'/denote','20261226T090000')).toBe('https://notes.example/denote/n/20261226T090000');
+ expect(copyLinkURL({},'/denote','20261226T090000')).toBe('/denote/n/20261226T090000');
 });
 test('scopeBreadcrumbs orders ancestors and synthesizes missing target scope',()=>{
  const grand={id:'c',title:'Grandchild',sequence:'7a10a',tags:[]};

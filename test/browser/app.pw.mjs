@@ -59,7 +59,19 @@ test('desktop tree, filtering, table, reader, history and live websocket',async(
  await page.locator('#denote-toggle-library').click();
  await page.getByRole('button',{name:'Table',exact:true}).click();await expect(page.locator('#denote-table tbody tr')).toHaveCount(3);
  await page.locator('#denote-table .denote-table-search input').fill('');await expect(page.locator('#denote-table tbody tr')).toHaveCount(5);
- await page.getByRole('group',{name:'Toggle columns'}).getByRole('button',{name:'id',exact:true}).click();await expect(page.locator('#denote-table th')).toHaveCount(3);
+ // Default columns omit canonical ID and include trailing copy-link action column.
+ await expect(page.locator('#denote-table th')).toHaveCount(4);
+ await expect(page.locator('#denote-table th.denote-col-id')).toHaveCount(0);
+ await page.getByRole('group',{name:'Toggle columns'}).getByRole('button',{name:'id',exact:true}).click();await expect(page.locator('#denote-table th')).toHaveCount(5);
+ await page.getByRole('group',{name:'Toggle columns'}).getByRole('button',{name:'id',exact:true}).click();await expect(page.locator('#denote-table th')).toHaveCount(4);
+ // Copy-link icon copies canonical note URL to clipboard and shows copied state.
+ await page.evaluate(()=>{window.__copied='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{window.__copied=t;}}});});
+ const copyBtn=page.locator('#denote-table tbody tr').filter({hasText:'child'}).locator('.denote-copy-link');
+ await expect(copyBtn).toHaveAttribute('aria-label',/Copy link/);
+ await copyBtn.click();
+ await expect(copyBtn).toHaveAttribute('data-copied','true');
+ await expect(copyBtn).toHaveAttribute('aria-label',/Copied link/);
+ expect(await page.evaluate(()=>window.__copied)).toBe(base+'/n/20261226T100001');
  await page.locator('#denote-table a').filter({hasText:'child'}).click();await expect(page.locator('#denote-reader')).toContainText('Child body');
  await page.getByRole('link',{name:'Root anchor',exact:true}).click();await expect(page).toHaveURL(/100000#anchor$/);await expect(page.locator('#anchor')).toBeVisible();await expect(page.locator('#denote-reader .denote-backlinks')).toContainText(/child/i);
  await page.goBack();await expect(page.locator('#denote-reader')).toContainText('Child body');
