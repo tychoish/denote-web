@@ -48,15 +48,20 @@ jobs:
           repository: tychoish/webx.el
           path: .ci-webx
 
-      - name: Build and check Eliscript bundles (pure Emacs)
+      - name: Build and check Eliscript bundles and tests (pure Emacs)
         run: |
           emacs -Q --batch -L .ci-webx \
-            --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory))"
+            --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
 
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-dist
           path: assets/dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-dist
+          path: assets/test-dist
 
   frontend-test:
     runs-on: ubuntu-latest
@@ -70,12 +75,17 @@ jobs:
           name: frontend-dist
           path: assets/dist
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-test-dist
+          path: assets/test-dist
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
 
       - name: Run frontend unit tests
-        run: node --test test/frontend/*.test.mjs
+        run: node --test assets/test-dist/*.test.mjs
 
   browser:
     runs-on: ubuntu-latest

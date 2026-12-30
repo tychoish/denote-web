@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/frontend/*.test.mjs",
+    "test": "node --test assets/test-dist/*.test.mjs",
     "test:browser": "playwright test"
   },
   "devDependencies": {

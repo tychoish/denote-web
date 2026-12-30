@@ -1,0 +1,76 @@
+(module denote.test.ux
+  (import "node:test" describe test)
+  (import "../../assets/dist/reader.mjs" modifiedClick metadataValue)
+  (import "../../assets/dist/ux.mjs" validateIndex htmlExcerpt buildPaletteItems)
+  (import "./test-helper.eli" eq isFalsy jsUndefined)
+
+  (describe "denote.ux"
+    (lambda ()
+      (test "all native modifier clicks remain native"
+        (lambda ()
+          (let ((keys (js-array "altKey" "ctrlKey" "metaKey" "shiftKey")))
+            (js-call keys :forEach
+                     (lambda (key)
+                       (let ((ev (js-object)))
+                         (put ev key t)
+                         (eq (modifiedClick ev) t)))))
+          (isFalsy (modifiedClick (js-object)))))
+
+      (test "empty metadata fields use a visible placeholder"
+        (lambda ()
+          (let ((values (js-array nil jsUndefined "")))
+            (js-call values :forEach
+                     (lambda (value)
+                       (eq (metadataValue value) "—"))))
+          (eq (metadataValue "2026-12-26") "2026-12-26")))
+
+      (test "cached index domain shape is validated before use"
+        (lambda ()
+          (eq (validateIndex
+               (js-object
+                :notes (js-array (js-object :id "one" :title "One" :sequence "" :tags (js-array)))
+                :views (js-array)))
+              t)
+          (let ((bad (js-array
+                      nil
+                      (js-object)
+                      (js-object :notes (js-array) :views nil)
+                      (js-object :notes (js-array (js-object :id "one")) :views (js-array)))))
+            (js-call bad :forEach
+                     (lambda (value)
+                       (isFalsy (validateIndex value)))))))
+
+      (test "htmlExcerpt strips tags and truncates long text"
+        (lambda ()
+          (eq (htmlExcerpt "<p>Hello <b>world</b></p>\n<p>Next</p>" 50) "Hello world Next")
+          (eq (htmlExcerpt "<p>abcdefghij</p>" 5) "abcde…")))
+
+      (test "buildPaletteItems includes views, settings, and notes"
+        (lambda ()
+          (let* ((noop (lambda () nil))
+                 (items (buildPaletteItems
+                         (js-object
+                          :views (js-array (js-object :name "Work" :filter "+work"))
+                          :notes (js-array (js-object :id "n1" :title "Alpha" :sequence "1a" :tags (js-array "dev"))))
+                         (js-object
+                          :activate noop
+                          :applyView noop
+                          :isMetadataShown (lambda () t)
+                          :toggleMetadata noop
+                          :openFilter noop
+                          :refresh noop
+                          :setTheme noop
+                          :setFont noop
+                          :openNote noop))))
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "view")
+                                                      (= (get i :label) "View: Tree"))))
+                t)
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "view")
+                                                      (= (get i :label) "Saved view: Work"))))
+                t)
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "setting")
+                                                      (= (get i :label) "Hide note metadata box"))))
+                t)
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "note")
+                                                      (= (get i :label) "Alpha"))))
+                t)))))))

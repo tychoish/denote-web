@@ -1,6 +1,8 @@
 *.elc
 node_modules/
 assets/raw/
+assets/test-raw/
+assets/test-dist/
 coverage/
 test-results/
 playwright-report/

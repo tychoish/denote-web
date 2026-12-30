@@ -1,0 +1,52 @@
+(module denote.test.app
+  (import "node:test" describe test)
+  (import "../../assets/dist/denote-app.mjs" initialState shouldRefreshMessage boot)
+  (import "./test-helper.eli" eq deepEq)
+
+  (describe "denote.app"
+    (lambda ()
+      (test "starts in read-only tree browsing state"
+        (lambda ()
+          (deepEq (initialState)
+                  (js-object :tab "tree" :query "" :notes (js-array)))))
+
+      (test "ignores websocket control acks and refreshes on data updates"
+        (lambda ()
+          (eq (shouldRefreshMessage "{\"type\":\"subscribed\",\"topic\":\"index-updated\"}") false)
+          (eq (shouldRefreshMessage "{\"type\":\"unsubscribed\",\"topic\":\"sync-status\"}") false)
+          (eq (shouldRefreshMessage "{\"type\":\"pong\"}") false)
+          (eq (shouldRefreshMessage "{\"count\":5}") t)
+          (eq (shouldRefreshMessage "{\"status\":\"idle\",\"inFlight\":false}") t)
+          (eq (shouldRefreshMessage "not-json") t)))
+
+      (test "handles pre-parsed objects in shouldRefreshMessage"
+        (lambda ()
+          (eq (shouldRefreshMessage (js-object :type "subscribed" :topic "index-updated")) false)
+          (eq (shouldRefreshMessage (js-object :type "unsubscribed" :topic "sync-status")) false)
+          (eq (shouldRefreshMessage (js-object :type "pong")) false)
+          (eq (shouldRefreshMessage (js-object :count 5)) t)
+          (eq (shouldRefreshMessage (js-object :status "idle" :inFlight false)) t)
+          (eq (shouldRefreshMessage nil) t)))
+
+      (test "surfaces module load failures through boot catch path"
+        (async ()
+          (let* ((status (js-object :textContent ""))
+                 (cacheStatus (js-object :textContent ""))
+                 (doc (js-object
+                       :getElementById (lambda (id)
+                                         (cond
+                                           ((= id "denote-status") status)
+                                           ((= id "denote-cache-status") cacheStatus)
+                                           (t nil))))))
+            (await (boot doc "/denote"
+                         (lambda () (js-call globalThis.Promise :reject
+                                             (new globalThis.Error "boom")))))
+            (eq (get status :textContent) "Failed to load application: boom")
+            (eq (get cacheStatus :textContent) "Load failed · retry refresh")
+
+            (put status :textContent "")
+            (put cacheStatus :textContent "")
+            (await (boot doc "/denote"
+                         (lambda () (js-call globalThis.Promise :reject "raw failure"))))
+            (eq (get status :textContent) "Failed to load application: raw failure")
+            (eq (get cacheStatus :textContent) "Load failed · retry refresh")))))))

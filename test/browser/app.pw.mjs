@@ -16,8 +16,8 @@ test.afterAll(async()=>{if(proc&&proc.exitCode===null&&proc.signalCode===null){c
 test('desktop tree, filtering, table, reader, history and live websocket',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/');
- await expect(page.locator('#denote-tree .denote-tree-item')).toHaveCount(5);
- await expect(page.locator('#denote-tree details.denote-tree-branch')).toHaveCount(1);
+ await expect(page.locator('#denote-tree .denote-tree-item')).toHaveCount(6);
+ await expect(page.locator('#denote-tree details.denote-tree-branch')).toHaveCount(2);
  await expect(page.locator('#denote-tree .denote-tree-leaf')).toHaveCount(4);
  await expect(page.locator('#denote-tree details.denote-tree-branch[open]')).toHaveCount(0);
  await expect(page.locator('#denote-tree-cycle')).toHaveAttribute('data-cycle-state','collapsed');

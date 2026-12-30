@@ -91,8 +91,9 @@ WebSocket topics are =index-updated=, =note-renamed= and =sync-status=.
 Run =make test= in an isolated Emacs with dependencies on EMACSLOADPATH.
 Sync tests also need magit-dash. Build and check the Eliscript modules purely
 in Emacs via =webx-build.el= (no Node or Bun required): =make check-frontend=
-and =make build-frontend=. External unit tests run with =make test-frontend=
-(=node --test=) and optional =.eli= lint rules with =make lint-frontend=;
+and =make build-frontend=. External unit tests are written in Eliscript (=test/frontend/*.test.eli=),
+compiled into =assets/test-dist/=, and run with =make test-frontend=
+(=node --test=). Optional =.eli= lint rules run with =make lint-frontend=;
 =builder.el= discovers these =Makefile= targets automatically as an optional
 development dependency. Browser assets and source maps in =assets/dist/= are
 built during packaging/CI.

@@ -1,0 +1,135 @@
+(module denote.test.views
+  (import "node:test" describe test)
+  (import "../../assets/dist/filter.mjs" parseFilter matchesFilter)
+  (import "../../assets/dist/tree.mjs"
+          withinPrefix retainAncestors buildTreeData cycleNextState
+          effectiveCycleState scopeBreadcrumbs ancestorIdsFor)
+  (import "../../assets/dist/table.mjs" sortNotes copyLinkURL)
+  (import "../../assets/dist/reader.mjs" noteURL textURL srcURL selectTab parseDrawerPairs)
+  (import "./test-helper.eli" eq deepEq isNull throws)
+
+  (defconst parent
+    (js-object :id "a" :title "Parent" :sequence "7a" :tags (js-array "context")))
+
+  (defconst child
+    (js-object :id "b" :title "Child" :sequence "7a10" :tags (js-array "work")))
+
+  (describe "denote.views"
+    (lambda ()
+      (test "composable tag and component prefix filters"
+        (lambda ()
+          (eq (matchesFilter child (parseFilter "+work -done seq:7a")) t)
+          (eq (matchesFilter parent (parseFilter "+work")) false)
+          (eq (withinPrefix "7a1" "7a10") false)
+          (eq (withinPrefix "1=2" "1=20") false)))
+
+      (test "filtered hierarchy retains dimmed parent"
+        (lambda ()
+          (let ((tree (retainAncestors (js-array parent child) (js-array child) "7a")))
+            (deepEq (js-call tree :map (lambda (n) (js-array (get n :id) (get n :dimmed))))
+                    (js-array (js-array "a" t) (js-array "b" false))))))
+
+      (test "sequence table sorting is natural and does not mutate"
+        (lambda ()
+          (let ((notes (js-array (js-object :sequence "7a10") (js-object :sequence "7a2"))))
+            (deepEq (js-call (sortNotes notes "sequence" false)
+                             :map (lambda (n) (get n :sequence)))
+                    (js-array "7a2" "7a10"))
+            (eq (get (aref notes 0) :sequence) "7a10"))))
+
+      (test "mobile tab validation and stable mounted links"
+        (lambda ()
+          (eq (selectTab "reader") "reader")
+          (eq (selectTab "search") "tree")
+          (eq (selectTab "invalid") "tree")
+          (eq (noteURL "/denote" "20261226T090000") "/denote/n/20261226T090000")
+          (eq (textURL "/denote" "20261226T090000") "/denote/read/20261226T090000")
+          (eq (srcURL "/denote" "20261226T090000--a.org") "/denote/src/20261226T090000--a.org")))
+
+      (test "citation drawer parses lowercase and hyphenated keys with URLs"
+        (lambda ()
+          (let ((source ":author: Slavoj Zizek\n:cite-key: zizek2001\n:link: http://lacan.com/replenin.htm"))
+            (deepEq (parseDrawerPairs source)
+                    (js-array
+                     (js-array "author" "Slavoj Zizek")
+                     (js-array "cite-key" "zizek2001")
+                     (js-array "link" "http://lacan.com/replenin.htm")))
+            (isNull (parseDrawerPairs "Not a drawer\nPlain prose")))))
+
+      (test "retainAncestors isolates separator sequence boundaries"
+        (lambda ()
+          (let ((s1 (js-object :id "1" :title "1=2" :sequence "1=2" :tags (js-array)))
+                (s2 (js-object :id "2" :title "1=20" :sequence "1=20" :tags (js-array)))
+                (s3 (js-object :id "3" :title "12" :sequence "12" :tags (js-array))))
+            (deepEq (js-call (retainAncestors (js-array s1 s2 s3) (js-array s2) "")
+                             :map (lambda (n) (get n :id)))
+                    (js-array "2")))))
+
+      (test "nested boolean filters reject malformed forms"
+        (lambda ()
+          (eq (matchesFilter child (parseFilter "(and +work (not +done))")) t)
+          (eq (matchesFilter child (parseFilter "(tags +other +work)")) t)
+          (throws (lambda () (parseFilter "(not +a +b)")))
+          (throws (lambda () (parseFilter "(and +a")))))
+
+      (test "unsequenced notes are not retained as false ancestors"
+        (lambda ()
+          (let ((unsequenced (js-object :id "u" :sequence "" :tags (js-array) :title "Unsequenced")))
+            (deepEq (js-call (retainAncestors (js-array unsequenced parent child) (js-array child) "")
+                             :map (lambda (n) (get n :id)))
+                    (js-array "a" "b")))))
+
+      (test "buildTreeData separates branches, counts descendants, and computes depths"
+        (lambda ()
+          (let* ((grand (js-object :id "c" :title "Grandchild" :sequence "7a10a" :tags (js-array)))
+                 (leaf (js-object :id "u" :title "Solo" :sequence "" :tags (js-array)))
+                 (data (buildTreeData (js-array grand leaf child parent) "" 0)))
+            (deepEq (js-call (get data :roots) :map (lambda (e) (get (get e :note) :id)))
+                    (js-array "a" "u"))
+            (eq (get (aref (get data :roots) 0) :descendants) 2)
+            (eq (get (aref (get data :roots) 1) :descendants) 0)
+            (deepEq (get data :branchIds) (js-array "a" "b"))
+            (deepEq (get data :branchEntries)
+                    (js-array (js-object :id "a" :depth 0)
+                              (js-object :id "b" :depth 1)))
+            (eq (get data :maxBranchDepth) 1)
+            (deepEq (js-call globalThis.Array :from (ancestorIdsFor (get data :nodes) "c"))
+                    (js-array "b" "a"))
+            (deepEq (js-call globalThis.Array :from (ancestorIdsFor (get data :nodes) "u"))
+                    (js-array)))))
+
+      (test "cycleNextState mirrors outline-cycle-buffer and skips redundant level for flat trees"
+        (lambda ()
+          (eq (cycleNextState "collapsed" 0) "expanded")
+          (eq (cycleNextState "expanded" 0) "collapsed")
+          (eq (cycleNextState "collapsed" 1) "children")
+          (eq (cycleNextState "children" 1) "expanded")
+          (eq (cycleNextState "expanded" 1) "collapsed")
+          (eq (cycleNextState "mixed" 1) "expanded")
+          (let ((entries (js-array (js-object :id "a" :depth 0)
+                                   (js-object :id "b" :depth 1))))
+            (eq (effectiveCycleState entries (lambda (_id) false)) "collapsed")
+            (eq (effectiveCycleState entries (lambda (id) (= id "a"))) "children")
+            (eq (effectiveCycleState entries (lambda (_id) t)) "expanded")
+            (eq (effectiveCycleState entries (lambda (id) (= id "b"))) "mixed"))))
+
+      (test "copyLinkURL resolves absolute note URL when document location exists"
+        (lambda ()
+          (let ((doc (js-object
+                      :defaultView (js-object
+                                    :location (js-object :href "https://notes.example/denote/")))))
+            (eq (copyLinkURL doc "/denote" "20261226T090000")
+                "https://notes.example/denote/n/20261226T090000")
+            (eq (copyLinkURL (js-object) "/denote" "20261226T090000")
+                "/denote/n/20261226T090000"))))
+
+      (test "scopeBreadcrumbs orders ancestors and synthesizes missing target scope"
+        (lambda ()
+          (let ((grand (js-object :id "c" :title "Grandchild" :sequence "7a10a" :tags (js-array))))
+            (deepEq (scopeBreadcrumbs (js-array grand child parent) "7a10")
+                    (js-array (js-object :sequence "7a" :title "Parent")
+                              (js-object :sequence "7a10" :title "Child")))
+            (deepEq (scopeBreadcrumbs (js-array parent) "7a99")
+                    (js-array (js-object :sequence "7a" :title "Parent")
+                              (js-object :sequence "7a99" :title "")))
+            (deepEq (scopeBreadcrumbs (js-array parent) "") (js-array))))))))
