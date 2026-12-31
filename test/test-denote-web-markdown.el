@@ -69,14 +69,14 @@
 
 (ert-deftest denote-web-markdown-rendering-never-starts-a-process ()
   (let ((native-comp-enable-subr-trampolines nil))
-  (with-temp-buffer
-    (insert "# Native Markdown\n\n**Strong** and `code`\n")
-    (cl-letf (((symbol-function 'call-process-region) (lambda (&rest _) (error "External converter forbidden")))
-              ((symbol-function 'call-process) (lambda (&rest _) (error "External converter forbidden")))
-              ((symbol-function 'executable-find) (lambda (&rest _) (error "External converter lookup forbidden"))))
-      (let ((html (denote-web-render--export-buffer "example.md" "/notes")))
-        (should (string-search "<strong>Strong</strong>" html))
-        (should (string-search "<code>code</code>" html)))))))
+    (with-temp-buffer
+      (insert "# Native Markdown\n\n**Strong** and `code`\n")
+      (cl-letf (((symbol-function 'call-process-region) (lambda (&rest _) (error "External converter forbidden")))
+                ((symbol-function 'call-process) (lambda (&rest _) (error "External converter forbidden")))
+                ((symbol-function 'executable-find) (lambda (&rest _) (error "External converter lookup forbidden"))))
+        (let ((html (denote-web-render--export-buffer "example.md" "/notes")))
+          (should (string-search "<strong>Strong</strong>" html))
+          (should (string-search "<code>code</code>" html)))))))
 
 (ert-deftest denote-web-markdown-anchor-collisions ()
   (with-temp-buffer

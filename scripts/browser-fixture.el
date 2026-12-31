@@ -8,10 +8,9 @@
 (when-let* ((directory (getenv "WEBX_TEST_PACKAGE_DIRECTORY")))
   (setq package-user-dir directory))
 (package-initialize)
-(seq-do (lambda (directory)
-          (when (file-directory-p directory) (add-to-list 'load-path directory)))
-        (list (expand-file-name ".ci-webx" default-directory)
-              (expand-file-name "~/src/webx.el")))
+(let ((ci-webx (expand-file-name ".ci-webx" default-directory)))
+  (when (file-directory-p ci-webx)
+    (add-to-list 'load-path ci-webx)))
 (add-to-list 'load-path default-directory)
 (require 'webx-test-cdp)
 (webx-test-cdp-assert-sigpipe-ignored "scripts/browser-fixture.el")
@@ -35,7 +34,6 @@
    ("20261226T100003==7a10--tenth__done.org" . "#+title: Tenth\nTenth body\n")
    ("20261226T100004--unsequenced__work.org" . "#+title: Unsequenced\nUnsequenced body\n")))
 (denote-web-register)
-(webx-apps-start :host "127.0.0.1" :port (string-to-number (or (getenv "WEBX_TEST_PORT") "0")) :mode 'local-only)
 (defun denote-web-browser-markdown-fixture (_request)
   "Create Markdown fixtures only in the owned browser-test directory."
   (with-temp-file (expand-file-name "20261226T110000==9m--yaml__markdown.md" denote-directory)
@@ -60,7 +58,4 @@
                               :id "inner" :navigation "Inner navigation"
                               :content "Nested reading content"))))))
         (webx-app-routes app)))
-(write-region (number-to-string (webx-server-port webx-apps--server)) nil
-              (getenv "WEBX_TEST_READY") nil 'silent)
-(unless (daemonp)
-  (while t (accept-process-output nil 0.05)))
+(webx-test-cdp-fixture-serve)

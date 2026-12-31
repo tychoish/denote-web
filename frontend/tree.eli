@@ -405,10 +405,8 @@
             (js-call details :append summary childList)
             (js-call details :addEventListener "toggle"
               (lambda ()
-                (when (get details :isConnected)
-                  (let ((nowOpen (not (not (get details :open)))))
-                    (when (and store (not forceOpen))
-                      (js-call store :setOpen groupId nowOpen))))))
+                (when (and (get details :isConnected) store (not forceOpen))
+                  (js-call store :setOpen groupId (not (not (get details :open)))))))
             (js-call item :append details)
             (js-call root :append item))))
       (let ((header (buildScopeHeader doc scope allNotes narrow branchEntries openStates maxBranchDepth
