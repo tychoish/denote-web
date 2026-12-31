@@ -100,7 +100,7 @@ source maps in =assets/dist/= are built during packaging and CI.
 
 =test/browser-cdp/test-denote-web-cdp.el= runs all 13 browser E2E tests in
 pure Elisp via =cdp.el= and =webx-test-cdp= against an owned =--fg-daemon=
-Emacs running =scripts/browser-fixture.el=, temporary sample notes, and a
+Emacs (using its in-file fixture setup), temporary sample notes, and a
 loopback listener on an ephemeral port (zero Node.js or Playwright required).
 Installed Emacs packages are used by default; =WEBX_TEST_PACKAGE_DIRECTORY=
 can select another package store. The tests cover desktop/mobile navigation,
