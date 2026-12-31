@@ -50,11 +50,6 @@ jobs:
           repository: tychoish/webx.el
           path: .ci-webx
 
-      - uses: actions/checkout@v5
-        with:
-          repository: tychoish/cdp.el
-          path: .ci-cdp
-
       - name: Install Chromium
         run: |
           apt-get update
@@ -73,9 +68,9 @@ jobs:
         with:
           elpaish: true
           cache: true
-          dependencies: "denote denote-sequence webx magit-dash commonmark-gfm websocket"
+          dependencies: "denote denote-sequence webx magit-dash commonmark-gfm cdp"
           cache-dir: .ci-elpa
-          load-paths: ". .ci-webx .ci-cdp"
+          load-paths: ". .ci-webx"
           eval: "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory :skip-build t)) (terpri))"
 
       - name: Run browser E2E tests via cdp.el
@@ -83,7 +78,7 @@ jobs:
         with:
           elpaish: true
           cache: true
-          dependencies: "denote denote-sequence webx magit-dash commonmark-gfm websocket"
+          dependencies: "denote denote-sequence webx magit-dash commonmark-gfm cdp"
           cache-dir: .ci-elpa
-          load-paths: ". .ci-webx .ci-cdp"
+          load-paths: ". .ci-webx"
           eval: "(progn (setenv \"DENOTE_WEB_PACKAGE_DIRECTORY\" (expand-file-name \".ci-elpa\" default-directory)) (require 'ert) (load (expand-file-name \"test/browser-cdp/test-denote-web-cdp.el\" default-directory) nil t) (ert-run-tests-batch-and-exit))"
