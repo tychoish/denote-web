@@ -1,9 +1,20 @@
 ;;; browser-fixture.el --- Owned browser test server -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; Invoked only by Playwright; no user notes or production listeners.
+;; Invoked by browser test runners (`--fg-daemon=<name>` preferred so Emacs
+;; ignores SIGPIPE natively); no user notes or production listeners.
 ;;; Code:
 (require 'package)
 (require 'seq)
+(defun denote-web-browser--sigpipe-ignored-p ()
+  "Return non-nil if SIGPIPE is ignored in the current process."
+  (or (daemonp)
+      (not (file-readable-p "/proc/self/status"))
+      (with-temp-buffer
+        (insert-file-contents "/proc/self/status")
+        (when (re-search-forward "^SigIgn:[ \t]+\\([0-9a-fA-F]+\\)" nil t)
+          (not (zerop (logand (string-to-number (match-string 1) 16) #x1000)))))))
+(when (and noninteractive (not (denote-web-browser--sigpipe-ignored-p)))
+  (error "browser-fixture.el requires SIGPIPE ignored; launch with `emacs -Q --fg-daemon=<name> -l scripts/browser-fixture.el'"))
 (when-let* ((directory (getenv "DENOTE_WEB_PACKAGE_DIRECTORY")))
   (setq package-user-dir directory))
 (package-initialize)
@@ -61,4 +72,5 @@
         (webx-app-routes app)))
 (write-region (number-to-string (webx-server-port webx-apps--server)) nil
               (getenv "DENOTE_WEB_TEST_READY") nil 'silent)
-(while t (accept-process-output nil 0.05))
+(unless (daemonp)
+  (while t (accept-process-output nil 0.05)))
