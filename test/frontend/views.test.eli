@@ -6,7 +6,7 @@
           effectiveCycleState scopeBreadcrumbs ancestorIdsFor)
   (import "../../assets/dist/table.mjs" sortNotes copyLinkURL)
   (import "../../assets/dist/reader.mjs" noteURL textURL srcURL selectTab parseDrawerPairs)
-  (import "webx:test-helper" eq deepEq isNull throws)
+  (import "webx:test-helper" strictEq deepEq isNull throws)
 
   (defconst parent
     (js-object :id "a" :title "Parent" :sequence "7a" :tags (js-array "context")))
@@ -18,10 +18,10 @@
     (lambda ()
       (test "composable tag and component prefix filters"
         (lambda ()
-          (eq (matchesFilter child (parseFilter "+work -done seq:7a")) t)
-          (eq (matchesFilter parent (parseFilter "+work")) false)
-          (eq (withinPrefix "7a1" "7a10") false)
-          (eq (withinPrefix "1=2" "1=20") false)))
+          (strictEq (matchesFilter child (parseFilter "+work -done seq:7a")) t)
+          (strictEq (matchesFilter parent (parseFilter "+work")) false)
+          (strictEq (withinPrefix "7a1" "7a10") false)
+          (strictEq (withinPrefix "1=2" "1=20") false)))
 
       (test "filtered hierarchy retains dimmed parent"
         (lambda ()
@@ -35,16 +35,16 @@
             (deepEq (js-call (sortNotes notes "sequence" false)
                              :map (lambda (n) (get n :sequence)))
                     (js-array "7a2" "7a10"))
-            (eq (get (aref notes 0) :sequence) "7a10"))))
+            (strictEq (get (aref notes 0) :sequence) "7a10"))))
 
       (test "mobile tab validation and stable mounted links"
         (lambda ()
-          (eq (selectTab "reader") "reader")
-          (eq (selectTab "search") "tree")
-          (eq (selectTab "invalid") "tree")
-          (eq (noteURL "/denote" "20261226T090000") "/denote/n/20261226T090000")
-          (eq (textURL "/denote" "20261226T090000") "/denote/read/20261226T090000")
-          (eq (srcURL "/denote" "20261226T090000--a.org") "/denote/src/20261226T090000--a.org")))
+          (strictEq (selectTab "reader") "reader")
+          (strictEq (selectTab "search") "tree")
+          (strictEq (selectTab "invalid") "tree")
+          (strictEq (noteURL "/denote" "20261226T090000") "/denote/n/20261226T090000")
+          (strictEq (textURL "/denote" "20261226T090000") "/denote/read/20261226T090000")
+          (strictEq (srcURL "/denote" "20261226T090000--a.org") "/denote/src/20261226T090000--a.org")))
 
       (test "citation drawer parses lowercase and hyphenated keys with URLs"
         (lambda ()
@@ -67,8 +67,8 @@
 
       (test "nested boolean filters reject malformed forms"
         (lambda ()
-          (eq (matchesFilter child (parseFilter "(and +work (not +done))")) t)
-          (eq (matchesFilter child (parseFilter "(tags +other +work)")) t)
+          (strictEq (matchesFilter child (parseFilter "(and +work (not +done))")) t)
+          (strictEq (matchesFilter child (parseFilter "(tags +other +work)")) t)
           (throws (lambda () (parseFilter "(not +a +b)")))
           (throws (lambda () (parseFilter "(and +a")))))
 
@@ -86,13 +86,13 @@
                  (data (buildTreeData (js-array grand leaf child parent) "" 0)))
             (deepEq (js-call (get data :roots) :map (lambda (e) (get (get e :note) :id)))
                     (js-array "a" "u"))
-            (eq (get (aref (get data :roots) 0) :descendants) 2)
-            (eq (get (aref (get data :roots) 1) :descendants) 0)
+            (strictEq (get (aref (get data :roots) 0) :descendants) 2)
+            (strictEq (get (aref (get data :roots) 1) :descendants) 0)
             (deepEq (get data :branchIds) (js-array "a" "b"))
             (deepEq (get data :branchEntries)
                     (js-array (js-object :id "a" :depth 0)
                               (js-object :id "b" :depth 1)))
-            (eq (get data :maxBranchDepth) 1)
+            (strictEq (get data :maxBranchDepth) 1)
             (deepEq (js-call globalThis.Array :from (ancestorIdsFor (get data :nodes) "c"))
                     (js-array "b" "a"))
             (deepEq (js-call globalThis.Array :from (ancestorIdsFor (get data :nodes) "u"))
@@ -100,27 +100,27 @@
 
       (test "cycleNextState mirrors outline-cycle-buffer and skips redundant level for flat trees"
         (lambda ()
-          (eq (cycleNextState "collapsed" 0) "expanded")
-          (eq (cycleNextState "expanded" 0) "collapsed")
-          (eq (cycleNextState "collapsed" 1) "children")
-          (eq (cycleNextState "children" 1) "expanded")
-          (eq (cycleNextState "expanded" 1) "collapsed")
-          (eq (cycleNextState "mixed" 1) "expanded")
+          (strictEq (cycleNextState "collapsed" 0) "expanded")
+          (strictEq (cycleNextState "expanded" 0) "collapsed")
+          (strictEq (cycleNextState "collapsed" 1) "children")
+          (strictEq (cycleNextState "children" 1) "expanded")
+          (strictEq (cycleNextState "expanded" 1) "collapsed")
+          (strictEq (cycleNextState "mixed" 1) "expanded")
           (let ((entries (js-array (js-object :id "a" :depth 0)
                                    (js-object :id "b" :depth 1))))
-            (eq (effectiveCycleState entries (lambda (_id) false)) "collapsed")
-            (eq (effectiveCycleState entries (lambda (id) (= id "a"))) "children")
-            (eq (effectiveCycleState entries (lambda (_id) t)) "expanded")
-            (eq (effectiveCycleState entries (lambda (id) (= id "b"))) "mixed"))))
+            (strictEq (effectiveCycleState entries (lambda (_id) false)) "collapsed")
+            (strictEq (effectiveCycleState entries (lambda (id) (= id "a"))) "children")
+            (strictEq (effectiveCycleState entries (lambda (_id) t)) "expanded")
+            (strictEq (effectiveCycleState entries (lambda (id) (= id "b"))) "mixed"))))
 
       (test "copyLinkURL resolves absolute note URL when document location exists"
         (lambda ()
           (let ((doc (js-object
                       :defaultView (js-object
                                     :location (js-object :href "https://notes.example/denote/")))))
-            (eq (copyLinkURL doc "/denote" "20261226T090000")
+            (strictEq (copyLinkURL doc "/denote" "20261226T090000")
                 "https://notes.example/denote/n/20261226T090000")
-            (eq (copyLinkURL (js-object) "/denote" "20261226T090000")
+            (strictEq (copyLinkURL (js-object) "/denote" "20261226T090000")
                 "/denote/n/20261226T090000"))))
 
       (test "scopeBreadcrumbs orders ancestors and synthesizes missing target scope"
