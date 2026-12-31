@@ -88,29 +88,29 @@ WebSocket topics are =index-updated=, =note-renamed= and =sync-status=.
 :PROPERTIES:
 :CUSTOM_ID: development
 :END:
-Run =make test= in an isolated Emacs with dependencies on EMACSLOADPATH.
-Sync tests also need magit-dash. Build and check the Eliscript modules purely
-in Emacs via =webx-build.el= (no Node or Bun required): =make check-frontend=
-and =make build-frontend=. Unit tests are written in Eliscript
-(=test/frontend/*.test.eli=), compiled into =assets/test-dist/=, and run in
-headless Chromium with =make test-frontend= (via =webx-test-frontend-browser=);
-=make test-frontend-node= remains as an optional fast =node --test= fallback.
-Optional =.eli= lint rules run with =make lint-frontend=; =builder.el=
-discovers these =Makefile= targets automatically as an optional development
-dependency. Browser assets and source maps in =assets/dist/= are built during
-packaging/CI.
+Run ERT tests in an isolated Emacs with dependencies on =load-path= (or via
+=builder='s =elisp_validate= / =builder_run_tests=). Sync tests need
+=magit-dash=; Markdown tests need =commonmark-gfm=; cache tests need =sprite=.
+Check, build, and test the Eliscript frontend modules purely in Emacs via
+=webx-build.el= (no Node or Bun required) using =M-x denote-web-check-frontend=,
+=M-x denote-web-build-frontend=, and =M-x denote-web-test-frontend=. Unit tests
+live in =test/frontend/*.test.eli=, compile into =assets/test-dist/=, and run
+in headless Chromium via =webx-test-frontend-browser=. Browser assets and
+source maps in =assets/dist/= are built during packaging and CI.
 
-=make test-browser= runs all 13 browser E2E tests in pure Elisp via =cdp.el=
-(=test/browser-cdp/test-denote-web-cdp.el=) against a separate =--fg-daemon=
-Emacs, temporary sample notes, and an owned loopback listener on an ephemeral
-port (zero Node.js or Playwright required). Installed Emacs packages are used
-by default; DENOTE_WEB_PACKAGE_DIRECTORY can select another package store.
-The tests cover desktop/mobile navigation, capture, origin rejection,
-WebSocket rename refresh, sync completion, fuzzy filtering, collapse
-persistence and subset history. No live notes are needed.
+=test/browser-cdp/test-denote-web-cdp.el= runs all 13 browser E2E tests in
+pure Elisp via =cdp.el= and =webx-test-cdp= against an owned =--fg-daemon=
+Emacs running =scripts/browser-fixture.el=, temporary sample notes, and a
+loopback listener on an ephemeral port (zero Node.js or Playwright required).
+Installed Emacs packages are used by default; =WEBX_TEST_PACKAGE_DIRECTORY=
+can select another package store. The tests cover desktop/mobile navigation,
+capture, origin rejection, WebSocket rename refresh, sync completion, fuzzy
+filtering, collapse persistence and subset history. No live notes are needed.
 
-Required =elisp_validate= runs on a dedicated sprite. The repository includes
-Elisp CI, client checks, and a Chromium browser acceptance job. No production
+CI (=.github/workflows/ci.yml=) runs =tychoish/elisp-ci/lint@main=,
+=tychoish/elisp-ci@main=, and =tychoish/elisp-ci/webx@main= for linting, ERT
+tests, frontend checks/builds, and the Chromium CDP E2E suite. Before
+committing, run =elisp_validate= via the =builder= MCP service. No production
 server, note mutations, or network exposure happen when loading the package.
 
 * Plain manual index
