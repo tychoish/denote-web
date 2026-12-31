@@ -6,7 +6,8 @@ import {spawn} from 'node:child_process';
 let proc, directory, ready, base;
 test.beforeAll(async()=>{
  directory=mkdtempSync(join(tmpdir(),'denote-web-browser-'));ready=directory+'-ready';
- proc=spawn('sh',['-c','trap "" PIPE; exec emacs -Q --batch -l scripts/browser-fixture.el'],{cwd:process.cwd(),env:{...process.env,DENOTE_WEB_TEST_DIRECTORY:directory,DENOTE_WEB_TEST_READY:ready},stdio:['ignore','ignore','pipe']});
+ const daemonName=`dw-pw-${process.pid}-${Date.now()}`;
+ proc=spawn('emacs',['-Q',`--fg-daemon=${daemonName}`,'-l','scripts/browser-fixture.el'],{cwd:process.cwd(),env:{...process.env,DENOTE_WEB_TEST_DIRECTORY:directory,DENOTE_WEB_TEST_READY:ready,XDG_RUNTIME_DIR:directory},stdio:['ignore','ignore','pipe']});
  let log='';proc.stderr.on('data',s=>log+=s);
  for(let i=0;i<100&&!existsSync(ready);i++){if(proc.exitCode!==null)throw new Error(log);await new Promise(r=>setTimeout(r,100));}
  if(!existsSync(ready))throw new Error(log);
