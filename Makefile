@@ -2,7 +2,7 @@ EMACS ?= emacs
 NODE ?= node
 WEBX_DIR ?= ../webx.el
 
-.PHONY: test build-frontend check-frontend lint-frontend test-frontend test-browser clean
+.PHONY: test build-frontend check-frontend lint-frontend test-frontend test-frontend-node test-browser clean
 
 test:
 	$(EMACS) -Q --batch -L . -L $(WEBX_DIR) \
@@ -19,6 +19,10 @@ lint-frontend:
 	$(EMACS) -Q --batch -L $(WEBX_DIR) --eval "(progn (require 'webx-build) (princ (webx-lint-frontend default-directory)))"
 
 test-frontend:
+	$(EMACS) -Q --batch --eval "(package-initialize)" -L $(WEBX_DIR) \
+	  --eval "(progn (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory)) (terpri))"
+
+test-frontend-node:
 	$(EMACS) -Q --batch -L $(WEBX_DIR) --eval "(progn (require 'webx-build) (webx-build-frontend-tests default-directory))"
 	$(NODE) --test assets/test-dist/*.test.mjs
 
