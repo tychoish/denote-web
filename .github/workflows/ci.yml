@@ -29,107 +29,61 @@ jobs:
         uses: tychoish/elisp-ci/lint@main
         with:
           elpaish: true
+          cache: true
 
       - name: Run ERT Tests
         uses: tychoish/elisp-ci@main
         with:
           elpaish: true
+          cache: true
           dependencies: magit-dash commonmark-gfm sprite
 
-  frontend-build:
+  frontend:
     runs-on: ubuntu-latest
-    container: silex/emacs:30.2-ci
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/checkout@v5
-        with:
-          repository: tychoish/webx.el
-          path: .ci-webx
-
-      - name: Build and check Eliscript bundles and tests (pure Emacs)
-        run: |
-          emacs -Q --batch -L .ci-webx \
-            --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: frontend-dist
-          path: assets/dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: frontend-test-dist
-          path: assets/test-dist
-
-  frontend-test:
-    runs-on: ubuntu-latest
-    needs: frontend-build
-    container: silex/emacs:30.2-ci
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install Chromium
-        run: |
-          apt-get update
-          apt-get install -y chromium
-
-      - uses: actions/checkout@v5
-        with:
-          repository: tychoish/webx.el
-          path: .ci-webx
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: frontend-dist
-          path: assets/dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: frontend-test-dist
-          path: assets/test-dist
-
-      - name: Run frontend unit tests in headless Chromium
-        uses: tychoish/elisp-ci/eval@main
-        with:
-          elpaish: true
-          dependencies: "web-server logx uuidgen"
-          cache-dir: .ci-elpa
-          load-paths: .ci-webx
-          eval: "(progn (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory :skip-build t)) (terpri))"
-
-  browser:
-    runs-on: ubuntu-latest
-    needs: frontend-build
     container: silex/emacs:30.2-ci
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - name: Install Chromium
-        run: |
-          apt-get update
-          apt-get install -y chromium
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - name: Install Emacs dependencies and run ERT
-        uses: tychoish/elisp-ci@main
-        with:
-          elpaish: true
-          dependencies: denote denote-sequence webx magit-dash commonmark-gfm
-          cache-dir: .ci-elpa
+
       - uses: actions/checkout@v5
         with:
           repository: tychoish/webx.el
           path: .ci-webx
-      - uses: actions/download-artifact@v4
+
+      - uses: actions/checkout@v5
         with:
-          name: frontend-dist
-          path: assets/dist
-      - run: npm install --no-audit --no-fund
-      - name: Run browser acceptance
-        run: npm run test:browser
-        env:
-          DENOTE_WEB_PACKAGE_DIRECTORY: ${{ github.workspace }}/.ci-elpa
+          repository: tychoish/cdp.el
+          path: .ci-cdp
+
+      - name: Install Chromium
+        run: |
+          apt-get update
+          apt-get install -y chromium
+
+      - name: Cache Eliscript toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/webx-eliscript
+          key: webx-eliscript-${{ runner.os }}-${{ hashFiles('.ci-webx/webx-build.el') }}
+          restore-keys: |
+            webx-eliscript-${{ runner.os }}-
+
+      - name: Check, build, and run frontend unit tests in headless Chromium
+        uses: tychoish/elisp-ci/eval@main
+        with:
+          elpaish: true
+          cache: true
+          dependencies: "denote denote-sequence webx magit-dash commonmark-gfm websocket"
+          cache-dir: .ci-elpa
+          load-paths: ". .ci-webx .ci-cdp"
+          eval: "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory :skip-build t)) (terpri))"
+
+      - name: Run browser E2E tests via cdp.el
+        uses: tychoish/elisp-ci/eval@main
+        with:
+          elpaish: true
+          cache: true
+          dependencies: "denote denote-sequence webx magit-dash commonmark-gfm websocket"
+          cache-dir: .ci-elpa
+          load-paths: ". .ci-webx .ci-cdp"
+          eval: "(progn (setenv \"DENOTE_WEB_PACKAGE_DIRECTORY\" (expand-file-name \".ci-elpa\" default-directory)) (require 'ert) (load (expand-file-name \"test/browser-cdp/test-denote-web-cdp.el\" default-directory) nil t) (ert-run-tests-batch-and-exit))"
