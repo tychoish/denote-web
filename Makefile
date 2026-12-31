@@ -27,7 +27,9 @@ test-frontend-node:
 	$(NODE) --test assets/test-dist/*.test.mjs
 
 test-browser:
-	$(EMACS) -Q --batch -L $(WEBX_DIR) --eval "(progn (require 'webx-build) (princ (webx-test-browser default-directory)))"
+	$(EMACS) -Q --batch --eval "(package-initialize)" -L $(WEBX_DIR) \
+	  -l test/browser-cdp/test-denote-web-cdp.el \
+	  -f ert-run-tests-batch-and-exit
 
 clean:
 	rm -rf assets/raw assets/test-raw assets/test-dist
