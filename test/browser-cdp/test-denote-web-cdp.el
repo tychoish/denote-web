@@ -35,16 +35,19 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
   (declare (indent 0))
   `(let* ((dir (make-temp-file "denote-web-cdp-" t))
           (ready (concat dir "-ready"))
+          (daemon-name (format "dw-cdp-%d-%d" (emacs-pid) (random 1000000)))
           (stderr-buf (generate-new-buffer " *denote-web-cdp-srv*"))
           (default-directory denote-web-cdp--root)
           (process-environment
            (append (list (concat "DENOTE_WEB_TEST_DIRECTORY=" dir)
-                         (concat "DENOTE_WEB_TEST_READY=" ready))
+                         (concat "DENOTE_WEB_TEST_READY=" ready)
+                         (concat "XDG_RUNTIME_DIR=" dir))
                    process-environment))
           (proc (make-process
                  :name "denote-web-fixture"
-                 :command '("sh" "-c"
-                            "trap \"\" PIPE; exec emacs -Q --batch -l scripts/browser-fixture.el")
+                 :command (list "emacs" "-Q"
+                                (concat "--fg-daemon=" daemon-name)
+                                "-l" "scripts/browser-fixture.el")
                  :buffer nil
                  :stderr stderr-buf
                  :connection-type 'pipe
@@ -641,6 +644,7 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
 (defun dw--test-13-new-ui (tr base origin)
   (cdp-with-context (page tr :viewport '(1280 800))
     (cdp-page-goto page (concat base "/"))
+    (cdp-page-expect-text page "#denote-cache-status" "synced locally" :contains t)
     (cdp-page-expect-hidden page "#denote-reader")
     (cdp-page-expect-hidden page ".denote-tabs")
     (cdp-page-expect-text page "#denote-toggle-library" "Filter" :contains t)
