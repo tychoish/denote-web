@@ -573,32 +573,25 @@
       (cdp-page-expect-text page ".webx-card .webx-btn" "Open Denote" :contains t)
       (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t)))))
 
-(ert-deftest denote-web-cdp-all-13-e2e ()
-  "Run all 13 denote-web browser E2E tests in pure Elisp via cdp.el."
-  (skip-unless (webx-test-cdp-chrome-available-p))
-  (webx-test-cdp-with-fixture
-      ((tr base origin)
-       :root denote-web-cdp--root
-       :setup-fn 'denote-web-cdp--fixture-setup
-       :requires '(denote-web webx-view magit-dash)
-       :prefix "/denote"
-       :daemon-prefix "dw-cdp")
-    (webx-test-cdp-run-cases
-     "denote-web CDP E2E"
-     '(("1-desktop-tree" dw--test-1-desktop-tree)
-       ("2-mobile-tabs" dw--test-2-mobile-tabs)
-       ("3-subset-history" dw--test-3-subset-history)
-       ("4-hybrid-sidebars" dw--test-4-hybrid-sidebars)
-       ("5-reader-sanitise" dw--test-5-reader-sanitise)
-       ("6-phone-nav" dw--test-6-phone-nav)
-       ("7-no-js-manual" dw--test-7-no-js-manual)
-       ("8-resize-defaults" dw--test-8-resize-defaults)
-       ("9-wide-touch" dw--test-9-wide-touch)
-       ("10-nested-workspaces" dw--test-10-nested-workspaces)
-       ("11-markdown" dw--test-11-markdown)
-       ("12-fonts" dw--test-12-fonts)
-       ("13-new-ui" dw--test-13-new-ui))
-     tr base origin)))
+(webx-test-define-e2e-suite denote-web-cdp
+  :root denote-web-cdp--root
+  :setup-fn 'denote-web-cdp--fixture-setup
+  :requires '(denote-web webx-view magit-dash)
+  :prefix "/denote"
+  :daemon-prefix "dw-cdp"
+  :cases '(("desktop-tree" dw--test-1-desktop-tree)
+           ("mobile-tabs" dw--test-2-mobile-tabs)
+           ("subset-history" dw--test-3-subset-history)
+           ("hybrid-sidebars" dw--test-4-hybrid-sidebars)
+           ("reader-sanitise" dw--test-5-reader-sanitise)
+           ("phone-nav" dw--test-6-phone-nav)
+           ("no-js-manual" dw--test-7-no-js-manual)
+           ("resize-defaults" dw--test-8-resize-defaults)
+           ("wide-touch" dw--test-9-wide-touch)
+           ("nested-workspaces" dw--test-10-nested-workspaces)
+           ("markdown" dw--test-11-markdown)
+           ("fonts" dw--test-12-fonts)
+           ("new-ui" dw--test-13-new-ui)))
 
 (provide 'test-denote-web-cdp)
 ;;; test-denote-web-cdp.el ends here
