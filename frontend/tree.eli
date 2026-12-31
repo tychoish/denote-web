@@ -341,11 +341,14 @@
                 (js-call details :append summary childList)
                 (js-call details :addEventListener "toggle"
                          (lambda ()
-                           (let ((nowOpen (not (not (get details :open)))))
-                             (js-call openStates :set id nowOpen)
-                             (when (and store (not forceOpen))
-                               (js-call store :setOpen id nowOpen))
-                             (funcall updateCycleButton))))
+                           ;; Ignore stale async toggle events fired after this
+                           ;; <details> node has been replaced during re-render.
+                           (when (get details :isConnected)
+                             (let ((nowOpen (not (not (get details :open)))))
+                               (js-call openStates :set id nowOpen)
+                               (when (and store (not forceOpen))
+                                 (js-call store :setOpen id nowOpen))
+                               (funcall updateCycleButton)))))
                 (js-call item :append details))
               (let ((row (element doc "div" nil))
                     (mark (element doc "span" nil)))
@@ -402,9 +405,10 @@
             (js-call details :append summary childList)
             (js-call details :addEventListener "toggle"
               (lambda ()
-                (let ((nowOpen (not (not (get details :open)))))
-                  (when (and store (not forceOpen))
-                    (js-call store :setOpen groupId nowOpen)))))
+                (when (get details :isConnected)
+                  (let ((nowOpen (not (not (get details :open)))))
+                    (when (and store (not forceOpen))
+                      (js-call store :setOpen groupId nowOpen))))))
             (js-call item :append details)
             (js-call root :append item))))
       (let ((header (buildScopeHeader doc scope allNotes narrow branchEntries openStates maxBranchDepth
