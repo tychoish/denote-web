@@ -2,7 +2,7 @@
   (import "node:test" describe test)
   (import "../../assets/dist/reader.mjs" modifiedClick metadataValue)
   (import "../../assets/dist/ux.mjs" validateIndex htmlExcerpt buildPaletteItems)
-  (import "./test-helper.eli" eq isFalsy jsUndefined)
+  (import "webx:test-helper" eq isFalsy jsUndefined)
 
   (describe "denote.ux"
     (lambda ()

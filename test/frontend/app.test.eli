@@ -1,7 +1,7 @@
 (module denote.test.app
   (import "node:test" describe test)
   (import "../../assets/dist/denote-app.mjs" initialState shouldRefreshMessage boot)
-  (import "./test-helper.eli" eq deepEq)
+  (import "webx:test-helper" eq deepEq)
 
   (describe "denote.app"
     (lambda ()

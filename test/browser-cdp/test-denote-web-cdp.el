@@ -11,223 +11,13 @@
 (require 'ert)
 (require 'json)
 (require 'subr-x)
-
-(unless (locate-library "cdp")
-  (let* ((cdp-dir (expand-file-name "~/src/cdp.el"))
-         (cdp-deps (expand-file-name ".deps" cdp-dir)))
-    (when (file-directory-p cdp-dir)
-      (add-to-list 'load-path cdp-dir))
-    (when (file-directory-p cdp-deps)
-      (dolist (entry (directory-files cdp-deps t "\\`[^.]"))
-        (when (file-directory-p entry)
-          (add-to-list 'load-path entry))))))
-
 (require 'cdp)
+(require 'webx-test-cdp)
 
 (defvar denote-web-cdp--root
   (let* ((this-dir (file-name-directory (or load-file-name buffer-file-name))))
     (expand-file-name "../.." this-dir))
   "Root directory of the denote-web repository.")
-
-(defmacro denote-web-cdp--with-env (&rest body)
-  "Start an owned denote-web fixture server and headless Chromium, run BODY.
-Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
-  (declare (indent 0))
-  `(let* ((dir (make-temp-file "denote-web-cdp-" t))
-          (ready (concat dir "-ready"))
-          (daemon-name (format "dw-cdp-%d-%d" (emacs-pid) (random 1000000)))
-          (stderr-buf (generate-new-buffer " *denote-web-cdp-srv*"))
-          (default-directory denote-web-cdp--root)
-          (process-environment
-           (append (list (concat "DENOTE_WEB_TEST_DIRECTORY=" dir)
-                         (concat "DENOTE_WEB_TEST_READY=" ready)
-                         (concat "XDG_RUNTIME_DIR=" dir))
-                   process-environment))
-          (proc (make-process
-                 :name "denote-web-fixture"
-                 :command (list "emacs" "-Q"
-                                (concat "--fg-daemon=" daemon-name)
-                                "-l" "scripts/browser-fixture.el")
-                 :buffer nil
-                 :stderr stderr-buf
-                 :connection-type 'pipe
-                 :noquery t)))
-     (unwind-protect
-         (progn
-           (let ((deadline (+ (float-time) 15.0)))
-             (while (and (not (file-exists-p ready))
-                         (process-live-p proc)
-                         (< (float-time) deadline))
-               (accept-process-output proc 0.05)))
-           (unless (file-exists-p ready)
-             (error "Fixture server did not become ready: %s"
-                    (with-current-buffer stderr-buf (buffer-string))))
-           (let* ((port (string-trim (with-temp-buffer
-                                       (insert-file-contents ready)
-                                       (buffer-string))))
-                  (origin (concat "http://127.0.0.1:" port))
-                  (base (concat origin "/denote")))
-             (cdp-with-browser (tr)
-               ,@body)))
-       (when (process-live-p proc)
-         (ignore-errors (signal-process proc 'SIGTERM))
-         (let ((dl (+ (float-time) 2.0)))
-           (while (and (process-live-p proc) (< (float-time) dl))
-             (accept-process-output proc 0.05)))
-         (when (process-live-p proc)
-           (ignore-errors (delete-process proc))))
-       (when (buffer-live-p stderr-buf) (kill-buffer stderr-buf))
-       (when (file-exists-p ready) (ignore-errors (delete-file ready)))
-       (when (file-directory-p dir) (ignore-errors (delete-directory dir t))))))
-
-(defmacro denote-web-cdp--with-shared-env (&rest body)
-  "Run BODY against a single shared fixture server and browser."
-  (declare (indent 0))
-  `(denote-web-cdp--with-env
-     ,@body))
-
-;;; Tiny test-local locator helpers (Playwright role/text/filter equivalents)
-
-(defun dw--click-js (page js-expr &optional description)
-  "Wait until JS-EXPR returns a DOM element, then click its center via CDP."
-  (let ((box (cdp-page-wait-until
-              page
-              (lambda ()
-                (cdp-page-eval
-                 page
-                 (format "(() => {
-                   const el = (%s);
-                   if (!el) return null;
-                   el.scrollIntoView({block: 'center', inline: 'center'});
-                   const r = el.getBoundingClientRect();
-                   if (r.width === 0 && r.height === 0) return null;
-                   return {x: r.x, y: r.y, width: r.width, height: r.height};
-                 })()" js-expr)))
-              :message (format "Element not found/visible: %s"
-                               (or description js-expr)))))
-    (let* ((x (+ (plist-get box :x) (/ (plist-get box :width) 2.0)))
-           (y (+ (plist-get box :y) (/ (plist-get box :height) 2.0)))
-           (s (cdp-page-session page)))
-      (cdp-input-dispatch-mouse-event s :type "mouseMoved" :x x :y y)
-      (cdp-input-dispatch-mouse-event s :type "mousePressed" :x x :y y
-                                      :button "left" :click-count 1)
-      (cdp-input-dispatch-mouse-event s :type "mouseReleased" :x x :y y
-                                      :button "left" :click-count 1))))
-
-(defun dw--by-role-expr (role name &optional exact container-js)
-  "Return JS expression matching element with ARIA/implicit ROLE and NAME."
-  (let ((tag-sel (pcase role
-                   ("button" "button, [role=button]")
-                   ("link" "a[href], [role=link]")
-                   ("group" "fieldset, [role=group]")
-                   ("navigation" "nav, [role=navigation]")
-                   (_ (format "[role=%s]" role)))))
-    (format "Array.from((%s).querySelectorAll(%s)).find(el => {
-      const label = (el.getAttribute('aria-label') || el.textContent || '').trim();
-      return %s;
-    })"
-            (or container-js "document")
-            (json-serialize tag-sel)
-            (if exact
-                (format "label === %s" (json-serialize name))
-              (format "label.includes(%s)" (json-serialize name))))))
-
-(defun dw--click-role (page role name &optional exact container-js)
-  "Click element matching ROLE and NAME on PAGE."
-  (dw--click-js page (dw--by-role-expr role name exact container-js)
-                (format "%s %S" role name)))
-
-(defun dw--click-text-in (page selector text &optional exact)
-  "Click first element matching SELECTOR containing (or equal to) TEXT."
-  (dw--click-js
-   page
-   (format "Array.from(document.querySelectorAll(%s)).find(el => {
-     const t = (el.textContent || '').trim();
-     return %s;
-   })"
-           (json-serialize selector)
-           (if exact
-               (format "t === %s" (json-serialize text))
-             (format "t.toLowerCase().includes(%s)"
-                     (json-serialize (downcase text)))))
-   (format "%s containing %S" selector text)))
-
-(defun dw--fill-by-label (page label text)
-  "Fill input associated with LABEL on PAGE with TEXT."
-  (let ((ok (cdp-page-eval
-             page
-             (format "(() => {
-               const lbl = Array.from(document.querySelectorAll('label'))
-                 .find(l => l.textContent.trim() === %s);
-               const el = lbl && (lbl.htmlFor ? document.getElementById(lbl.htmlFor)
-                 : lbl.querySelector('input,textarea'));
-               if (!el) return false;
-               el.focus(); el.value = %s;
-               el.dispatchEvent(new Event('input', {bubbles: true}));
-               el.dispatchEvent(new Event('change', {bubbles: true}));
-               return true;
-             })()" (json-serialize label) (json-serialize text)))))
-    (should ok)))
-
-(defun dw--inner-text (page selector)
-  "Return `innerText' of SELECTOR on PAGE."
-  (cdp-page-eval
-   page
-   (format "(() => { const el = document.querySelector(%s); return el ? el.innerText : ''; })()"
-           (json-serialize selector))))
-
-(defun dw--expect-not-visible-js (page js-expr &optional timeout)
-  "Wait until JS-EXPR resolves to null or hidden."
-  (cdp-page-wait-until
-   page
-   (lambda ()
-     (cdp-page-eval
-      page
-      (format "(() => {
-        const el = (%s);
-        if (!el) return true;
-        const st = getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden') return true;
-        const r = el.getBoundingClientRect();
-        return r.width === 0 || r.height === 0;
-      })()" js-expr)))
-   :timeout (or timeout 5.0)
-   :message (format "Expected hidden: %s" js-expr)))
-
-(defun dw--expect-visible-js (page js-expr &optional timeout)
-  "Wait until JS-EXPR resolves to a visible element."
-  (cdp-page-wait-until
-   page
-   (lambda ()
-     (cdp-page-eval
-      page
-      (format "(() => {
-        const el = (%s);
-        if (!el) return false;
-        const st = getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden') return false;
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      })()" js-expr)))
-   :timeout (or timeout 5.0)
-   :message (format "Expected visible: %s" js-expr)))
-
-(defun dw--expect-text-js (page js-expr expected &optional contains regexp)
-  "Wait until element from JS-EXPR matches EXPECTED text."
-  (cdp-page-wait-until
-   page
-   (lambda ()
-     (let ((txt (cdp-page-eval
-                 page
-                 (format "(() => { const el = (%s); return el ? el.textContent : null; })()"
-                         js-expr))))
-       (when (stringp txt)
-         (let ((trimmed (string-trim txt)))
-           (cond
-            (regexp (string-match-p expected trimmed))
-            (contains (string-match-p (regexp-quote expected) txt))
-            (t (equal trimmed expected)))))))
-   :message (format "Expected %s text matching %S" js-expr expected)))
 
 ;;; The 13 E2E tests (run against a single fixture server & Chromium)
 
@@ -291,21 +81,21 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
       (cdp-page-expect-url page "\\?prefix=7a\\'" :regexp t)
       (cdp-page-expect-text page "#denote-tree .denote-tree-breadcrumbs" "7a" :contains t)
       (cdp-page-expect-attr page root-sel "open" :present)
-      (dw--click-text-in page "#denote-tree .denote-tree-breadcrumbs button" "All")
+      (cdp-page-click-text page "#denote-tree .denote-tree-breadcrumbs button" "All")
       (cdp-page-expect-url page "\\?prefix=\\'" :regexp t)
       (cdp-page-expect-count page "#denote-tree .denote-tree-breadcrumbs" 0)
       (cdp-page-click page "#denote-toggle-library")
       (cdp-page-fill page "#denote-filter" "(and +work (not +done))")
       (cdp-page-click page "#denote-toggle-library")
-      (dw--click-role page "button" "Table" t)
+      (cdp-page-click-role page "button" "Table" t)
       (cdp-page-expect-count page "#denote-table tbody tr" 3)
       (cdp-page-fill page "#denote-table .denote-table-search input" "")
       (cdp-page-expect-count page "#denote-table tbody tr" 5)
       (cdp-page-expect-count page "#denote-table th" 4)
       (cdp-page-expect-count page "#denote-table th.denote-col-id" 0)
-      (dw--click-role page "button" "id" t (dw--by-role-expr "group" "Toggle columns" t))
+      (cdp-page-click-role page "button" "id" t (cdp-page-by-role-expr "group" "Toggle columns" t))
       (cdp-page-expect-count page "#denote-table th" 5)
-      (dw--click-role page "button" "id" t (dw--by-role-expr "group" "Toggle columns" t))
+      (cdp-page-click-role page "button" "id" t (cdp-page-by-role-expr "group" "Toggle columns" t))
       (cdp-page-expect-count page "#denote-table th" 4)
       (cdp-page-eval page "(() => { window.__copied=''; Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{window.__copied=t;}}}); })()")
       (let ((btn-js "Array.from(document.querySelectorAll('#denote-table tbody tr')).find(r => r.textContent.toLowerCase().includes('child'))?.querySelector('.denote-copy-link')"))
@@ -313,7 +103,7 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
          page (lambda ()
                 (let ((a (cdp-page-eval page (format "(%s)?.getAttribute('aria-label')" btn-js))))
                   (and (stringp a) (string-match-p "Copy link" a)))))
-        (dw--click-js page btn-js "child copy-link")
+        (cdp-page-click-js page btn-js "child copy-link")
         (cdp-page-wait-until
          page (lambda ()
                 (equal (cdp-page-eval page (format "(%s)?.getAttribute('data-copied')" btn-js)) "true")))
@@ -323,9 +113,9 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
                   (and (stringp a) (string-match-p "Copied link" a)))))
         (should (equal (cdp-page-eval page "window.__copied")
                        (concat base "/n/20261226T100001"))))
-      (dw--click-text-in page "#denote-table a" "child")
+      (cdp-page-click-text page "#denote-table a" "child")
       (cdp-page-expect-text page "#denote-reader" "Child body" :contains t)
-      (dw--click-role page "link" "Root anchor" t)
+      (cdp-page-click-role page "link" "Root anchor" t)
       (cdp-page-expect-url page "100000#anchor\\'" :regexp t)
       (cdp-page-expect-visible page "#anchor")
       (cdp-page-expect-text page "#denote-reader .denote-backlinks" "child" :regexp t)
@@ -341,7 +131,7 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
       (let ((st (cdp-http-request 'GET (concat base "/api/repo/status"))))
         (should (eq (plist-get (plist-get st :json) :available) t)))
       (cdp-page-click page "#denote-toggle-library")
-      (dw--click-role page "button" "Sync repository" t)
+      (cdp-page-click-role page "button" "Sync repository" t)
       (cdp-page-click page "#denote-toggle-library")
       (cdp-page-wait-until
        page
@@ -369,7 +159,7 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
                    page (lambda (r) (equal (plist-get r :url)
                                            (concat base "/api/notes"))))))
       (cdp-page-once-dialog-accept page "Browser capture")
-      (dw--click-role page "button" "Capture" t)
+      (cdp-page-click-role page "button" "Capture" t)
       (let ((captured (funcall waiter)))
         (should (<= 200 (plist-get captured :status) 299))))
     (cdp-page-expect-text page "#denote-reader > h1" "Browser capture" :contains t)
@@ -473,14 +263,14 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
     (cdp-page-expect-attr page "#denote-toggle-list" "aria-expanded" "false")
     (cdp-page-expect-hidden page "#denote-library")
     (cdp-page-expect-hidden page "#denote-list-sidebar")
-    (should-not (string-match-p "Text view" (dw--inner-text page "body")))
-    (should-not (string-match-p "Ctrl\\|⌘\\|Esc\\|Enter Open" (dw--inner-text page "body")))
+    (should-not (string-match-p "Text view" (cdp-page-inner-text page "body")))
+    (should-not (string-match-p "Ctrl\\|⌘\\|Esc\\|Enter Open" (cdp-page-inner-text page "body")))
     (cdp-page-click page "#denote-toggle-library")
     (cdp-page-expect-visible page "#denote-library")
     (cdp-page-click page "#denote-toggle-library")
     (cdp-page-click page "#denote-toggle-list")
     (cdp-page-expect-visible page "#denote-list-sidebar")
-    (dw--click-text-in page "#denote-tree a" "Root")
+    (cdp-page-click-text page "#denote-tree a" "Root")
     (cdp-page-expect-focused page ".denote-reader-heading")
     (cdp-page-expect-attr page "#denote-toggle-list" "aria-expanded" "false")
     (cdp-page-click page "#denote-toggle-list")
@@ -494,25 +284,25 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
     (cdp-page-expect-attr page "#denote-toggle-list" "aria-expanded" "true")
     (cdp-page-click page "#denote-command-trigger")
     (cdp-page-expect-visible page "#denote-palette")
-    (should-not (string-match-p "Ctrl\\|⌘\\|Esc\\|Enter" (dw--inner-text page "#denote-palette")))
-    (dw--click-role page "button" "Close" t)
+    (should-not (string-match-p "Ctrl\\|⌘\\|Esc\\|Enter" (cdp-page-inner-text page "#denote-palette")))
+    (cdp-page-click-role page "button" "Close" t)
     (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t))))
 
 (defun dw--test-7-no-js-manual (tr base _origin)
   (cdp-with-context (page tr :js-enabled nil :viewport '(1280 800))
     (cdp-page-goto page (concat base "/"))
-    (let ((link-js (dw--by-role-expr "link" "Browse the plain note index" t)))
-      (dw--expect-visible-js page link-js)
+    (let ((link-js (cdp-page-by-role-expr "link" "Browse the plain note index" t)))
+      (cdp-page-expect-visible-js page link-js)
       (let ((y (cdp-page-eval page (format "(%s).getBoundingClientRect().y" link-js))))
         (should (< y 200)))
-      (dw--click-js page link-js "plain note index"))
-    (dw--expect-text-js page (dw--by-role-expr "navigation" "Manual navigation" t)
-                        "File: Denote" t)
+      (cdp-page-click-js page link-js "plain note index"))
+    (cdp-page-expect-text-js page (cdp-page-by-role-expr "navigation" "Manual navigation" t)
+                        "File: Denote" :contains t)
     (cdp-page-expect-count page ".webx-header" 0)
     (cdp-page-expect-count page "script" 0)
-    (dw--fill-by-label page "Search" "Root")
-    (dw--click-role page "button" "Search" t)
-    (dw--click-role page "link" "Root" t)
+    (cdp-page-fill page "#webx-search" "Root")
+    (cdp-page-click-role page "button" "Search" t)
+    (cdp-page-click-role page "link" "Root" t)
     (cdp-page-expect-text page "main" "Root body needle" :contains t)))
 
 (defun dw--test-8-resize-defaults (tr base _origin)
@@ -534,7 +324,7 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
     (cdp-page-expect-text page "#denote-cache-status" "synced locally" :contains t)
     (cdp-page-expect-attr page "#denote-toggle-library" "aria-expanded" "false")
     (cdp-page-expect-attr page "#denote-toggle-list" "aria-expanded" "false")
-    (should-not (string-match-p "Ctrl\\|⌘\\|Esc" (dw--inner-text page "body")))
+    (should-not (string-match-p "Ctrl\\|⌘\\|Esc" (cdp-page-inner-text page "body")))
     (should (equal (cdp-page-eval page "getComputedStyle(document.querySelector('.denote-layout')).display")
                    "flex"))))
 
@@ -573,22 +363,22 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
     (cdp-page-expect-text page "#denote-reader h1.denote-reader-heading" "Native YAML note")
     (cdp-page-expect-text page ".denote-prose strong" "Native bold")
     (cdp-page-expect-text page ".denote-metadata" "custom: metadata-value" :contains t)
-    (should-not (string-match-p "custom: metadata-value" (dw--inner-text page ".denote-prose")))
+    (should-not (string-match-p "custom: metadata-value" (cdp-page-inner-text page ".denote-prose")))
     (cdp-page-expect-count page ".denote-prose ul li" 2)
-    (dw--click-role page "link" "Org anchor" t)
+    (cdp-page-click-role page "link" "Org anchor" t)
     (cdp-page-expect-visible page "#anchor")
     (cdp-page-goto page (concat base "/n/20261226T110001"))
     (cdp-page-expect-text page ".denote-prose blockquote" "Native quotation" :contains t)
     (cdp-page-expect-text page ".denote-prose pre code" "(message \"not executed\")" :contains t)
     (cdp-page-expect-text page ".denote-metadata" "title = \"Native TOML note\"" :contains t)
-    (dw--click-role page "link" "YAML heading" t)
+    (cdp-page-click-role page "link" "YAML heading" t)
     (cdp-page-expect-visible page "#markdown-heading"))
   (cdp-with-context (plain tr :js-enabled nil :viewport '(390 844))
     (cdp-page-goto plain (concat base "/read/20261226T110000"))
     (cdp-page-expect-text plain "strong" "Native bold")
     (cdp-page-expect-text plain "details pre" "custom: metadata-value" :contains t)
     (cdp-page-expect-count plain "a[href^=\"javascript:\"]" 0)
-    (dw--click-role plain "link" "Org anchor" t)
+    (cdp-page-click-role plain "link" "Org anchor" t)
     (cdp-page-expect-url plain "read/20261226T100000#anchor\\'" :regexp t)
     (cdp-page-expect-visible plain "#anchor")))
 
@@ -696,33 +486,28 @@ Binds `base' (\"http://127.0.0.1:PORT/denote\"), `origin', and `tr'."
 
 (ert-deftest denote-web-cdp-all-13-e2e ()
   "Run all 13 denote-web browser E2E tests in pure Elisp via cdp.el."
-  (skip-unless (condition-case nil (cdp-find-chrome-executable) (cdp-error nil)))
-  (denote-web-cdp--with-env
-    (let ((cases '(("1-desktop-tree" dw--test-1-desktop-tree)
-                   ("2-mobile-tabs" dw--test-2-mobile-tabs)
-                   ("3-subset-history" dw--test-3-subset-history)
-                   ("4-hybrid-sidebars" dw--test-4-hybrid-sidebars)
-                   ("5-reader-sanitise" dw--test-5-reader-sanitise)
-                   ("6-phone-nav" dw--test-6-phone-nav)
-                   ("7-no-js-manual" dw--test-7-no-js-manual)
-                   ("8-resize-defaults" dw--test-8-resize-defaults)
-                   ("9-wide-touch" dw--test-9-wide-touch)
-                   ("10-nested-workspaces" dw--test-10-nested-workspaces)
-                   ("11-markdown" dw--test-11-markdown)
-                   ("12-fonts" dw--test-12-fonts)
-                   ("13-new-ui" dw--test-13-new-ui)))
-          (failures nil))
-      (dolist (entry cases)
-        (condition-case err
-            (progn
-              (funcall (cadr entry) tr base origin)
-              (message "PASS %s" (car entry)))
-          (error
-           (message "FAIL %s: %S" (car entry) err)
-           (push (cons (car entry) err) failures))))
-      (when failures
-        (ert-fail (format "%d/13 denote-web CDP E2E tests failed: %S"
-                          (length failures) (nreverse failures)))))))
+  (skip-unless (webx-test-cdp-chrome-available-p))
+  (webx-test-cdp-with-fixture
+      ((tr base origin)
+       :root denote-web-cdp--root
+       :prefix "/denote"
+       :daemon-prefix "dw-cdp")
+    (webx-test-cdp-run-cases
+     "denote-web CDP E2E"
+     '(("1-desktop-tree" dw--test-1-desktop-tree)
+       ("2-mobile-tabs" dw--test-2-mobile-tabs)
+       ("3-subset-history" dw--test-3-subset-history)
+       ("4-hybrid-sidebars" dw--test-4-hybrid-sidebars)
+       ("5-reader-sanitise" dw--test-5-reader-sanitise)
+       ("6-phone-nav" dw--test-6-phone-nav)
+       ("7-no-js-manual" dw--test-7-no-js-manual)
+       ("8-resize-defaults" dw--test-8-resize-defaults)
+       ("9-wide-touch" dw--test-9-wide-touch)
+       ("10-nested-workspaces" dw--test-10-nested-workspaces)
+       ("11-markdown" dw--test-11-markdown)
+       ("12-fonts" dw--test-12-fonts)
+       ("13-new-ui" dw--test-13-new-ui))
+     tr base origin)))
 
 (provide 'test-denote-web-cdp)
 ;;; test-denote-web-cdp.el ends here
