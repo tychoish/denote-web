@@ -382,7 +382,10 @@
     (cdp-page-expect-count page "script" 0)
     (cdp-page-fill page "#webx-search" "Root")
     (cdp-page-click-role page "button" "Search" t)
+    (cdp-page-expect-url page (concat base "/browse?q=Root"))
+    (cdp-page-expect-count page ".webx-results > li" 1)
     (cdp-page-click-role page "link" "Root" t)
+    (cdp-page-expect-url page (concat base "/read/20261226T100000"))
     (cdp-page-expect-text page "main" "Root body needle" :contains t)))
 
 (defun dw--test-8-resize-defaults (tr base _origin)
@@ -465,8 +468,11 @@
 (defun dw--test-12-fonts (tr base _origin)
   (dolist (width '(1280 320))
     (cdp-with-context (page tr :viewport (list width 850))
-      (cdp-page-route-abort page "https://fonts.googleapis.com/**")
-      (cdp-page-route-abort page "https://fonts.gstatic.com/**")
+      ;; Block fonts in Chromium without pausing application module requests.
+      (cdp-network-enable (cdp-page-session page))
+      (cdp-send (cdp-page-session page) "Network.setBlockedURLs"
+                '(:urls ["https://fonts.googleapis.com/*"
+                          "https://fonts.gstatic.com/*"]))
       (cdp-page-goto page (concat base "/n/20261226T100000"))
       (cdp-page-expect-text page ".denote-prose" "Root body" :contains t)
       (let ((sheet-sel "link[rel=stylesheet][href*=\"fonts.googleapis.com/css2\"]"))
@@ -500,7 +506,10 @@
       (cdp-page-click page "[data-webx-font-choice=\"serif\"]")
       (cdp-page-click page "#denote-theme-trigger")
       (let ((fonts (cdp-page-platform-fonts page "#font-probes p")))
-        (should (cl-some (lambda (f)
+        (should-not (seq-some (lambda (font)
+                                (eq t (plist-get font :isCustomFont)))
+                              fonts))
+        (should (seq-some (lambda (f)
                            (and (string-match-p "serif\\|times\\|georgia\\|roman"
                                                 (downcase (plist-get f :familyName)))
                                 (> (plist-get f :glyphCount) 0)))
