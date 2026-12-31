@@ -6,8 +6,6 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'dom)
-(add-to-list 'load-path
-             (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name))))
 (require 'denote-web-highlight)
 (require 'webx-dom)
 

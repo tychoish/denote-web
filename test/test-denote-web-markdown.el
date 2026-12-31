@@ -6,7 +6,6 @@
 (require 'cl-lib)
 (require 'dom)
 (defvar native-comp-enable-subr-trampolines)
-(add-to-list 'load-path (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name))))
 (require 'denote-web-routes)
 
 (ert-deftest denote-web-markdown-frontmatter-boundaries ()

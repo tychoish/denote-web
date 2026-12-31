@@ -3,8 +3,6 @@
 ;; Front-matter titles and links use reader-facing names, not filename slugs.
 ;;; Code:
 (require 'ert)
-(add-to-list 'load-path
-             (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name))))
 (require 'denote-web-render)
 
 (ert-deftest denote-web-titles-frontmatter-and-fallback ()

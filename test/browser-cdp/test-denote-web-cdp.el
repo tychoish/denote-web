@@ -1,22 +1,19 @@
 ;;; test-denote-web-cdp.el --- Pure-Elisp CDP E2E suite for denote-web -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Pure Emacs Lisp port of all 13 Playwright E2E tests in
-;; `test/browser/app.pw.mjs', driven by `cdp.el' and headless Chromium.
-;; Zero Node.js or Playwright required.
+;; End-to-end browser suite for `denote-web', driven by `cdp.el' and
+;; `webx-test-cdp' against headless Chromium.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'ert)
-(require 'json)
-(require 'subr-x)
+(require 'url-util)
 (require 'cdp)
 (require 'webx-test-cdp)
 
 (defvar denote-web-cdp--root
-  (let* ((this-dir (file-name-directory (or load-file-name buffer-file-name))))
-    (expand-file-name "../.." this-dir))
+  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name)))
   "Root directory of the denote-web repository.")
 
 ;;; The 13 E2E tests (run against a single fixture server & Chromium)

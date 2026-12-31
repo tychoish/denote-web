@@ -3,8 +3,6 @@
 ;; Font requests and explicit nested typography do not depend on network access.
 ;;; Code:
 (require 'ert)
-(add-to-list 'load-path
-             (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name))))
 (require 'denote-web-ui)
 (require 'webx-css)
 (require 'dom)
