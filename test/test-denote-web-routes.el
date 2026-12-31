@@ -404,5 +404,14 @@
   (should (denote-web-routes--note-created-time "20261226T090000"))
   (should-not (denote-web-routes--note-created-time "not-a-timestamp")))
 
+(ert-deftest denote-web-ui-col-toggle-uses-control-radius ()
+  (let ((css (webx-css-render (denote-web-ui-styles))))
+    (should (string-match-p
+             "\\.denote-col-toggle{[^}]*border-radius:var(--radius-control, 6px)"
+             css))
+    (should-not (string-match-p
+                 "\\.denote-col-toggle{[^}]*border-radius:999px"
+                 css))))
+
 (provide 'test-denote-web-routes)
 ;;; test-denote-web-routes.el ends here

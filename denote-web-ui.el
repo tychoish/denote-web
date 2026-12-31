@@ -113,7 +113,7 @@ MANUAL requests only the monospaced family for the plain reading view."
     (".denote-table-columns" (display . "flex") (flex-wrap . "wrap") (align-items . "center") (gap . "5px"))
     (".denote-table-columns-label" (font-size . "12px") (color . "var(--denote-muted)") (margin-right . "2px"))
     ("#denote-app .denote-col-toggle" (font-size . "12px") (min-height . "26px") (padding . "2px 9px")
-     (border-radius . "999px") (color . "var(--denote-muted)") (background . "transparent")
+     (border-radius . "var(--radius-control, 6px)") (color . "var(--denote-muted)") (background . "transparent")
      (border . "1px solid var(--denote-line)") (opacity . "0.75"))
     ("#denote-app .denote-col-toggle[aria-pressed=true]" (opacity . "1")
      (color . "var(--denote-accent)") (background . "var(--denote-tint)")
