@@ -35,6 +35,7 @@
                (js-object
                 :silo "default"
                 :enableSilos t
+                :includeMissingSilos false
                 :enableJournal t
                 :includeJournal false
                 :silos (js-array (js-object :id "default" :label "Default"))
@@ -49,6 +50,7 @@
                       (js-object :notes (js-array) :views nil)
                       (js-object :notes (js-array (js-object :id "one")) :views (js-array))
                       (js-object :notes (js-array) :views (js-array) :enableSilos "yes")
+                      (js-object :notes (js-array) :views (js-array) :includeMissingSilos "yes")
                       (js-object :notes (js-array) :views (js-array) :silos "nope")
                       (js-object :notes (js-array (js-object :id "one" :title "One" :sequence ""
                                                              :tags (js-array) :isJournal "yes"))

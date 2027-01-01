@@ -580,6 +580,7 @@
                  (json (json-parse-string (webx-response-body resp))))
             (should (= 200 (webx-response-status resp)))
             (should (eq t (map-elt json "enableSilos")))
+            (should (eq :false (map-elt json "includeMissingSilos")))
             (should (eq t (map-elt json "enableJournal")))
             (should (eq :false (map-elt json "includeJournal")))
             (should (= 1 (length (map-elt json "notes"))))
@@ -648,6 +649,7 @@
                                              :prefix "/denote")))))
             (should (string-search "data-silo=\"work\"" html))
             (should (string-search "data-enable-silos=\"true\"" html))
+            (should (string-search "data-include-missing-silos=\"false\"" html))
             (should (string-search "data-enable-journal=\"true\"" html))
             (should (string-search "id=\"denote-silo-select\"" html))
             (should (string-search "value=\"work\" selected" html))
@@ -656,6 +658,21 @@
             (should (string-search "id=\"denote-include-journal\"" html))
             (should-not (string-match-p
                          "id=\"denote-include-journal\"[^>]*checked=" html)))
+          ;; With denote-web-silo-include-missing t, both /api/index.json and
+          ;; SSR shell expose the flag and include the disabled missing option.
+          (let ((denote-web-silo-include-missing t))
+            (let* ((resp (denote-web-routes-index
+                          (webx-request-create :method 'GET :path "/api/index.json")))
+                   (json (json-parse-string (webx-response-body resp))))
+              (should (eq t (map-elt json "includeMissingSilos")))
+              (should (= 3 (length (map-elt json "silos")))))
+            (let ((html (webx-response-body
+                         (webx-dispatch
+                          (denote-web-routes)
+                          (webx-request-create :method 'GET :path "/s/work/"
+                                               :prefix "/denote")))))
+              (should (string-search "data-include-missing-silos=\"true\"" html))
+              (should (string-search "value=\"missing\" disabled" html))))
           ;; /journal and /s/work/journal activate journal tab.
           (let ((html (webx-response-body
                        (webx-dispatch

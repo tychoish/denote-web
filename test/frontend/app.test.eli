@@ -1,6 +1,6 @@
 (module denote.test.app
   (import "node:test" describe test)
-  (import "../../assets/dist/denote-app.mjs" initialState metadataCacheKey collapseStoreKey parseRoutePath shouldRefreshMessage boot)
+  (import "../../assets/dist/denote-app.mjs" initialState metadataCacheKey collapseStoreKey visibleSwitcherSilos parseRoutePath shouldRefreshMessage boot)
   (import "webx:test-helper" strictEq deepEq)
 
   (describe "denote.app"
@@ -27,6 +27,23 @@
           (strictEq (shouldRefreshMessage (js-object :count 5)) t)
           (strictEq (shouldRefreshMessage (js-object :status "idle" :inFlight false)) t)
           (strictEq (shouldRefreshMessage nil) t)))
+
+      (test "visibleSwitcherSilos respects includeMissing flag"
+        (lambda ()
+          (let ((silos (js-array
+                        (js-object :id "default" :label "Default" :available t)
+                        (js-object :id "work" :label "Work" :available t)
+                        (js-object :id "missing" :label "Missing" :available false))))
+            (deepEq (js-call (visibleSwitcherSilos silos false) :map (lambda (s) (get s :id)))
+                    (js-array "default" "work"))
+            (deepEq (js-call (visibleSwitcherSilos silos t) :map (lambda (s) (get s :id)))
+                    (js-array "default" "work" "missing"))
+            (deepEq (visibleSwitcherSilos nil false) (js-array))
+            (deepEq (js-call (visibleSwitcherSilos
+                              (js-array (js-object :id "implicit" :label "Implicit"))
+                              false)
+                             :map (lambda (s) (get s :id)))
+                    (js-array "implicit")))))
 
       (test "scopes metadataCache and collapseStore keys by prefix and silo"
         (lambda ()

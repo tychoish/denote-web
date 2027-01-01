@@ -10,6 +10,11 @@
     (str "denote-metadata-v2:" prefix ":" (or (and silo (> (js-length silo) 0) silo) "default")))
   (defun collapseStoreKey (prefix silo)
     (str "denote:" prefix ":" (or (and silo (> (js-length silo) 0) silo) "default")))
+  (defun visibleSwitcherSilos (silos includeMissing)
+    (let ((list (or silos (js-array))))
+      (if includeMissing
+        list
+        (js-call list :filter (lambda (entry) (not (= (get entry :available) false)))))))
   (defun parseRoutePath (pathname search prefix)
     (let* ((pfx (or prefix ""))
            (rest (if (and (> (js-length pfx) 0) (js-call pathname :startsWith pfx))
@@ -76,6 +81,7 @@
            (initialId (or (js-call root :getAttribute "data-note-id") ""))
            (initialSilo (or (js-call root :getAttribute "data-silo") "default"))
            (initialEnableSilos (= (js-call root :getAttribute "data-enable-silos") "true"))
+           (initialIncludeMissingSilos (= (js-call root :getAttribute "data-include-missing-silos") "true"))
            (initialEnableJournal (= (js-call root :getAttribute "data-enable-journal") "true"))
            (initialIncludeJournal (= (js-call root :getAttribute "data-include-journal") "true"))
            (state (js-call globalThis.Object :assign (initialState)
@@ -85,6 +91,7 @@
                                :silo initialSilo
                                :silos (js-array)
                                :enableSilos initialEnableSilos
+                               :includeMissingSilos initialIncludeMissingSilos
                                :enableJournal initialEnableJournal
                                :includeJournal initialIncludeJournal
                                :journal nil
@@ -145,7 +152,7 @@
                  (homeLink (js-call doc :querySelector ".webx-brand")))
             (js-call root :setAttribute "data-silo" siloId)
             (when siloSelect
-              (let ((silos (or (get state :silos) (js-array))))
+              (let ((silos (visibleSwitcherSilos (get state :silos) (get state :includeMissingSilos))))
                 (when (> (js-length silos) 0)
                   (js-call siloSelect :replaceChildren)
                   (js-call silos :forEach
@@ -445,6 +452,10 @@
           (when (js* "index.enableSilos != null")
             (put state :enableSilos (not (not (get index :enableSilos))))
             (js-call root :setAttribute "data-enable-silos" (if (get state :enableSilos) "true" "false")))
+          (when (js* "index.includeMissingSilos != null")
+            (put state :includeMissingSilos (not (not (get index :includeMissingSilos))))
+            (js-call root :setAttribute "data-include-missing-silos"
+                     (if (get state :includeMissingSilos) "true" "false")))
           (when (js* "index.enableJournal != null")
             (put state :enableJournal (not (not (get index :enableJournal))))
             (js-call root :setAttribute "data-enable-journal" (if (get state :enableJournal) "true" "false")))
@@ -674,4 +685,4 @@
   (when (js* "typeof document !== 'undefined'")
     (let ((root (js-call (js* "document") :getElementById "denote-app")))
       (when root (boot (js* "document") (js-call root :getAttribute "data-prefix") nil))))
-  (export initialState metadataCacheKey collapseStoreKey parseRoutePath shouldRefreshMessage mount boot))
+  (export initialState metadataCacheKey collapseStoreKey visibleSwitcherSilos parseRoutePath shouldRefreshMessage mount boot))

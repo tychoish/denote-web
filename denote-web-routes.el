@@ -347,6 +347,7 @@ silo, or when the silo is unknown or unavailable."
          (list :silo silo-id
                :silos (vconcat (denote-web-routes--public-silos))
                :enableSilos (if denote-web-enable-silos t :false)
+               :includeMissingSilos (if denote-web-silo-include-missing t :false)
                :enableJournal (if denote-web-enable-journal t :false)
                :includeJournal (if include-journal t :false)
                :journal (denote-web-routes--journal-summary silo)
@@ -553,6 +554,8 @@ When JOURNAL-VIEW-P is non-nil, activate the journal panel initially."
                     `((id . "denote-app") (data-prefix . ,prefix) (data-scope . ,scope)
                       (data-silo . ,silo-id)
                       (data-enable-silos . ,(if denote-web-enable-silos "true" "false"))
+                      (data-include-missing-silos
+                       . ,(if denote-web-silo-include-missing "true" "false"))
                       (data-enable-journal . ,(if denote-web-enable-journal "true" "false"))
                       (data-include-journal
                        . ,(if (and denote-web-enable-journal denote-web-include-journal)

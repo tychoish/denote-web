@@ -7,6 +7,7 @@
          (js-call globalThis.Array :isArray (get index :views))
          (validateOptionalType index "silo" "string")
          (validateOptionalType index "enableSilos" "boolean")
+         (validateOptionalType index "includeMissingSilos" "boolean")
          (validateOptionalType index "enableJournal" "boolean")
          (validateOptionalType index "includeJournal" "boolean")
          (or (js* "index.silos == null") (js-call globalThis.Array :isArray (get index :silos)))
