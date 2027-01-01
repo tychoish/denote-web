@@ -6,7 +6,7 @@
           effectiveCycleState scopeBreadcrumbs ancestorIdsFor
           firstNoteForScope bindBranchLink handleBranchKeydown renderTree)
   (import "../../assets/dist/table.mjs" sortNotes copyLinkURL renderTable)
-  (import "../../assets/dist/reader.mjs" noteURL siloBase journalURL textURL srcURL selectTab parseDrawerPairs metadataFields renderJournalNav noteLink)
+  (import "../../assets/dist/reader.mjs" noteURL siloBase journalURL textURL srcURL selectTab parseDrawerPairs metadataFields renderJournalNav readerBreadcrumbItems renderReaderCrumbs noteLink)
   (import "webx:test-helper" strictEq deepEq isNull throws)
 
   (defconst parent
@@ -358,4 +358,111 @@
                         "/denote" (lambda () nil) nil)))
             (strictEq (js-length (get nav :children)) 2)
             (strictEq (get (aref (get nav :children) 0) :href) "/denote/n/p1")
-            (strictEq (get (aref (get nav :children) 1) :href) "/denote/n/n1")))))))
+            (strictEq (get (aref (get nav :children) 1) :href) "/denote/n/n1"))))
+
+      (test "readerBreadcrumbItems omits unlinked Library root and collapses long chains"
+        (lambda ()
+          (let ((note (js-object :id "n5" :title "Leaf" :sequence "1a1b1c" :silo "default"))
+                (siloNote (js-object :id "n5" :title "Leaf" :sequence "1a1b1c" :silo "work"))
+                (a1 (js-object :id "1" :title "Root" :sequence "1"))
+                (a2 (js-object :id "2" :title "Second" :sequence "1a"))
+                (a3 (js-object :id "3" :title "Third" :sequence "1a1"))
+                (a4 (js-object :id "4" :title "Fourth" :sequence "1a1b"))
+                (a5 (js-object :id "5" :title "Fifth" :sequence "1a1b1")))
+            ;; No ancestors and default silo -> empty (no Library placeholder chrome).
+            (deepEq (readerBreadcrumbItems (js-array) note "/denote" nil (js-object :showSilo false))
+                    (js-array))
+            ;; Named silo with showSilo -> links to silo root.
+            (let ((siloItems (readerBreadcrumbItems (js-array) siloNote "/denote" nil (js-object :showSilo t))))
+              (strictEq (js-length siloItems) 1)
+              (strictEq (get (aref siloItems 0) :label) "work")
+              (strictEq (get (aref siloItems 0) :href) "/denote/s/work/"))
+            ;; Up to 3 ancestors kept in full without ellipsis.
+            (let ((shortItems (readerBreadcrumbItems (js-array a1 a2 a3) note "/denote" nil nil)))
+              (deepEq (js-call shortItems :map (lambda (x) (get x :label)))
+                      (js-array "Root" "Second" "Third"))
+              (strictEq (get (aref shortItems 0) :title) "1 Root"))
+            ;; More than 3 ancestors collapses middle with full hidden path tooltip.
+            (let ((longItems (readerBreadcrumbItems (js-array a1 a2 a3 a4 a5) note "/denote" nil nil)))
+              (deepEq (js-call longItems :map (lambda (x) (get x :label)))
+                      (js-array "Root" "…" "Fourth" "Fifth"))
+              (strictEq (get (aref longItems 1) :ellipsis) t)
+              (strictEq (get (aref longItems 1) :title) "1a Second › 1a1 Third")))))
+
+      (test "renderReaderCrumbs omits empty chrome and uses chevron separators with titles"
+        (lambda ()
+          (let* ((makeEl
+                  (lambda (tag)
+                    (let ((node (js-object :tagName tag :attrs (js-object) :childNodes (js-array) :listeners (js-object) :textContent "")))
+                      (put node :setAttribute (lambda (k v) (put (get node :attrs) k (str v))))
+                      (put node :getAttribute (lambda (k) (js* "node.attrs[k] ?? null")))
+                      (put node :append (lambda (&rest xs)
+                                          (js-call xs :forEach (lambda (x) (js-call (get node :childNodes) :push x)))))
+                      (put node :addEventListener (lambda (evType fn) (put (get node :listeners) evType fn)))
+                      node)))
+                 (doc (js-object :createElement makeEl))
+                 (presentation
+                  (js-object
+                   :renderBreadcrumbs
+                   (lambda (d items opts)
+                     (let ((nav (funcall makeEl "nav")))
+                       (js-call nav :setAttribute "class" (get opts :className))
+                       (js-call items :forEach
+                         (lambda (it idx)
+                           (when (> idx 0)
+                             (let ((sep (funcall makeEl "span")))
+                               (put sep :textContent "/")
+                               (js-call sep :setAttribute "aria-hidden" "true")
+                               (js-call nav :append sep)))
+                           (let ((el (funcall makeEl (if (get it :href) "a" "span"))))
+                             (put el :textContent (get it :label))
+                             (when (get it :href) (put el :href (get it :href)))
+                             (js-call nav :append el))))
+                       nav))))
+                 (empty (renderReaderCrumbs doc (js-array) presentation))
+                 (items (readerBreadcrumbItems
+                         (js-array (js-object :id "1" :title "Root" :sequence "1")
+                                   (js-object :id "2" :title "Mid1" :sequence "1a")
+                                   (js-object :id "3" :title "Mid2" :sequence "1a1")
+                                   (js-object :id "4" :title "Parent" :sequence "1a1b"))
+                         (js-object :id "5" :title "Leaf" :sequence "1a1b1" :silo "default")
+                         "/denote" nil nil))
+                 (nav (renderReaderCrumbs doc items presentation)))
+            (isNull empty)
+            (strictEq (get (aref (get nav :childNodes) 0) :textContent) "Root")
+            (strictEq (js-call (aref (get nav :childNodes) 0) :getAttribute "title") "1 Root")
+            (strictEq (get (aref (get nav :childNodes) 1) :textContent) "›")
+            (strictEq (js-call (aref (get nav :childNodes) 1) :getAttribute "class") "denote-reader-crumb-sep")
+            (strictEq (js-call (aref (get nav :childNodes) 2) :getAttribute "class") "denote-reader-crumb-ellipsis")
+            (strictEq (js-call (aref (get nav :childNodes) 2) :getAttribute "title") "1a Mid1")))
+
+      (test "renderTree omits tree breadcrumbs and shows reset button when scoped"
+        (lambda ()
+          (let* ((makeEl
+                  (lambda (tag)
+                    (let ((node (js-object :tagName tag :attrs (js-object) :children (js-array) :listeners (js-object) :_text "")))
+                      (put node :setAttribute (lambda (k v) (put (get node :attrs) k (str v))))
+                      (put node :getAttribute (lambda (k) (js* "node.attrs[k] ?? null")))
+                      (put node :append (lambda (&rest xs)
+                                          (js-call xs :forEach (lambda (x) (when (js* "x != null") (js-call (get node :children) :push x))))))
+                      (put node :replaceChildren (lambda () (put node :children (js-array))))
+                      (put node :addEventListener (lambda (evType fn) (put (get node :listeners) evType fn)))
+                      (put node :querySelector (lambda (_s) nil))
+                      (put node :closest (lambda (_s) nil))
+                      node)))
+                 (doc (js-object :createElement makeEl))
+                 (panel (funcall makeEl "section"))
+                 (classes (js-array))
+                 (collectClasses nil)
+                 (narrowedTo nil))
+            (setq collectClasses
+              (lambda (n)
+                (when (and n (get n :attrs) (js-call n :getAttribute "class"))
+                  (js-call classes :push (js-call n :getAttribute "class")))
+                (when (and n (get n :children))
+                  (js-call (get n :children) :forEach collectClasses))))
+            (renderTree doc panel (js-array parent child) "/denote" (lambda () nil) "7a" 0
+                        (lambda (s) (setq narrowedTo s)) nil (js-object))
+            (funcall collectClasses panel)
+            (strictEq (js-call classes :includes "denote-tree-breadcrumbs") false)
+            (strictEq (js-call classes :includes "denote-tree-reset") t))))))))

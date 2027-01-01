@@ -673,7 +673,6 @@ When JOURNAL-VIEW-P is non-nil, activate the journal panel initially."
                         (p ((id . "denote-status") (role . "status") (aria-live . "polite")) "Loading notes…")
                         (p ((id . "denote-cache-status") (role . "status")) "Connecting…")
                         (button ((id . "denote-refresh") (type . "button")) "Refresh metadata")
-                        (nav ((id . "denote-breadcrumbs") (aria-label . "Sequence scope")) " ")
                         (div ((id . "denote-actions")) " "))
                  (div ((class . "denote-layout"))
                       (aside ((id . "denote-list-sidebar"))

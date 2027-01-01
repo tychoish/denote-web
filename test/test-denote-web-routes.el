@@ -418,14 +418,23 @@
     (should (string-match-p
              "::-webkit-scrollbar-button{display:none;width:0;height:0;?}"
              css))
-    (should (string-match-p
-             "\\.denote-tree-breadcrumbs{[^}]*flex-wrap:wrap"
-             css))
     (should-not (string-match-p
-                 "\\.denote-tree-breadcrumbs{[^}]*overflow-x:auto"
+                 "\\.denote-tree-breadcrumbs"
+                 css))
+    (should-not (string-match-p
+                 "#denote-breadcrumbs"
                  css))
     (should (string-match-p
-             "\\.denote-tree-crumb-title{[^}]*text-overflow:ellipsis"
+             "\\.denote-tree-reset{"
+             css))
+    (should (string-match-p
+             "\\.denote-reader-crumbs{[^}]*flex-wrap:wrap"
+             css))
+    (should-not (string-match-p
+                 "\\.denote-reader-crumbs{[^}]*overflow-x:auto"
+                 css))
+    (should (string-match-p
+             "\\.denote-reader-crumbs a{[^}]*text-overflow:ellipsis"
              css))
     (should (string-match-p
              "\\.denote-unlinked-ref{[^}]*underline dotted"
