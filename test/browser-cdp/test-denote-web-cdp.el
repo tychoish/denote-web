@@ -331,12 +331,12 @@
                    })()")))
       (should (member '("started" "—") fields))
       (should (member '("finished" "—") fields)))
-    (cdp-page-route-abort page "**/api/index.json")
+    (cdp-page-route-abort page "**/api/index.json*")
     (cdp-page-reload-wait page)
     (cdp-page-expect-text page "#denote-cache-status" "Offline" :contains t)
     (cdp-page-wait-until
      page (lambda () (> (cdp-page-eval page "document.querySelectorAll('#denote-tree details').length") 0)))
-    (cdp-page-unroute page "**/api/index.json")
+    (cdp-page-unroute page "**/api/index.json*")
     (cdp-page-click page "#denote-toggle-library")
     (cdp-page-click page "#denote-refresh")
     (cdp-page-expect-text page "#denote-cache-status" "synced locally" :contains t)
@@ -606,7 +606,7 @@
          (silos-json (plist-get silos-resp :json))
          (silos (plist-get silos-json :silos)))
     (should (= (plist-get silos-resp :status) 200))
-    (should (eq (plist-get silos-json :enableSilos) :false))
+    (should (eq (plist-get silos-json :enableSilos) :json-false))
     (should (= (length silos) 1))
     (should (equal (plist-get (car silos) :id) "default")))
   (let* ((idx-resp (cdp-http-request 'GET (concat base "/api/index.json")))
@@ -614,11 +614,11 @@
          (notes (plist-get idx :notes))
          (jnote (seq-find (lambda (n) (equal (plist-get n :id) "20261226T090000")) notes)))
     (should (= (plist-get idx-resp :status) 200))
-    (should (eq (plist-get idx :enableSilos) :false))
-    (should (eq (plist-get idx :enableJournal) :false))
-    (should (eq (plist-get idx :includeJournal) :false))
+    (should (eq (plist-get idx :enableSilos) :json-false))
+    (should (eq (plist-get idx :enableJournal) :json-false))
+    (should (eq (plist-get idx :includeJournal) :json-false))
     (should jnote)
-    (should (eq (plist-get jnote :isJournal) :false)))
+    (should (eq (plist-get jnote :isJournal) :json-false)))
   (dolist (path '("/api/journal" "/journal" "/journal/browse" "/s/secondary/browse"))
     (let ((resp (cdp-http-request 'GET (concat base path))))
       (should (= (plist-get resp :status) 404))))
@@ -633,7 +633,12 @@
     (cdp-page-click-role page "button" "Table" t)
     (cdp-page-expect-text page "#denote-table tbody" "Plain journal note" :contains t)
     (cdp-page-click-role page "button" "Table" t)
-    (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"] .denote-tree-count" "2")
+    ;; Earlier tests in the shared fixture may add unsequenced notes (e.g.
+    ;; "Browser capture"), so assert the plain journal note is present rather
+    ;; than a hardcoded total count.
+    (cdp-page-click page "details[data-webx-collapse-id=\"__unsequenced__\"] > summary")
+    (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"]"
+                          "Plain journal note" :contains t)
     (should-not (cdp-page-errors page))))
 
 (webx-test-define-e2e-suite denote-web-cdp
@@ -681,7 +686,7 @@
 
 (defconst denote-web-cdp--sj-secondary-notes
   '(("20261227T100000==7a--silo-two-root__work.org" .
-     "#+title: Silo two root\nSecondary body with same 7a sequence.\n[[denote:20261226T100000][Primary root link]]\n"))
+     "#+title: Silo two root\nSecondary body with same 7a sequence.\n\n[[denote:20261226T100000][Primary root link]]\n"))
   "Seed notes written into the secondary silo with matching sequence `7a'.")
 
 (defun denote-web-cdp--sj-write-notes (dir entries)
@@ -727,7 +732,7 @@
     (should (eq (plist-get json :enableSilos) t))
     (should (= (length silos) 3))
     (should missing)
-    (should (eq (plist-get missing :available) :false)))
+    (should (eq (plist-get missing :available) :json-false)))
   (dolist (path '("/s/missing-silo/browse" "/api/index.json?silo=missing-silo"))
     (let ((resp (cdp-http-request 'GET (concat base path))))
       (should (= (plist-get resp :status) 404))))
@@ -785,7 +790,7 @@
     ;; Opt in via #denote-include-journal checkbox.
     (cdp-page-click page "#denote-toggle-library")
     (should (eq (cdp-page-eval page "document.getElementById('denote-include-journal').checked")
-                :false))
+                :json-false))
     (cdp-page-click page "#denote-include-journal")
     (cdp-page-expect-count page "#denote-table tbody tr" 7)
     (cdp-page-expect-text page "#denote-table tbody" "Morning log" :contains t)
@@ -794,6 +799,7 @@
     (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"] .denote-tree-count" "5")
     (cdp-page-expect-text page "#denote-tree" "Morning log" :contains t)
     ;; Uncheck again and open dedicated Journal view.
+    (cdp-page-click page "#denote-toggle-library")
     (cdp-page-click page "#denote-include-journal")
     (cdp-page-click page "#denote-toggle-library")
     (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"] .denote-tree-count" "2")
