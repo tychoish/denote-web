@@ -31,11 +31,28 @@
                 :notes (js-array (js-object :id "one" :title "One" :sequence "" :tags (js-array)))
                 :views (js-array)))
               t)
+          (strictEq (validateIndex
+               (js-object
+                :silo "default"
+                :enableSilos t
+                :enableJournal t
+                :includeJournal false
+                :silos (js-array (js-object :id "default" :label "Default"))
+                :journal (js-object :available t :count 2)
+                :notes (js-array (js-object :id "one" :title "One" :sequence "" :tags (js-array)
+                                            :silo "default" :isJournal t :journalDate "2026-07-02"))
+                :views (js-array)))
+              t)
           (let ((bad (js-array
                       nil
                       (js-object)
                       (js-object :notes (js-array) :views nil)
-                      (js-object :notes (js-array (js-object :id "one")) :views (js-array)))))
+                      (js-object :notes (js-array (js-object :id "one")) :views (js-array))
+                      (js-object :notes (js-array) :views (js-array) :enableSilos "yes")
+                      (js-object :notes (js-array) :views (js-array) :silos "nope")
+                      (js-object :notes (js-array (js-object :id "one" :title "One" :sequence ""
+                                                             :tags (js-array) :isJournal "yes"))
+                                 :views (js-array)))))
             (js-call bad :forEach
                      (lambda (value)
                        (isFalsy (validateIndex value)))))))
@@ -73,4 +90,36 @@
                 t)
             (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "note")
                                                       (= (get i :label) "Alpha"))))
-                t)))))))
+                t)
+            (strictEq (js-call items :some (lambda (i) (= (get i :label) "View: Journal")))
+                false)
+            (strictEq (js-call items :some (lambda (i) (= (get i :kind) "silo")))
+                false))))
+
+      (test "buildPaletteItems adds Journal and Silo items only when opted in"
+        (lambda ()
+          (let* ((noop (lambda () nil))
+                 (actions (js-object :activate noop :applyView noop :isMetadataShown (lambda () t)
+                                     :toggleMetadata noop :openFilter noop :refresh noop
+                                     :setTheme noop :setFont noop :openNote noop
+                                     :selectSilo noop :newJournalEntry noop))
+                 (singleSilo (buildPaletteItems
+                              (js-object :enableSilos t :enableJournal false
+                                         :silos (js-array (js-object :id "default" :label "Main" :available t))
+                                         :views (js-array) :notes (js-array))
+                              actions))
+                 (optedIn (buildPaletteItems
+                           (js-object :enableSilos t :enableJournal t :mutations t :silo "default"
+                                      :silos (js-array
+                                              (js-object :id "default" :label "Main" :available t)
+                                              (js-object :id "work" :label "Work" :available t)
+                                              (js-object :id "missing" :label "Missing" :available false))
+                                      :views (js-array) :notes (js-array))
+                           actions)))
+            (strictEq (js-call singleSilo :some (lambda (i) (= (get i :kind) "silo"))) false)
+            (strictEq (js-call singleSilo :some (lambda (i) (= (get i :label) "View: Journal"))) false)
+            (strictEq (js-call optedIn :some (lambda (i) (= (get i :label) "View: Journal"))) t)
+            (strictEq (js-call optedIn :some (lambda (i) (= (get i :label) "New journal entry"))) t)
+            (strictEq (js-call optedIn :some (lambda (i) (= (get i :label) "Silo: Main"))) t)
+            (strictEq (js-call optedIn :some (lambda (i) (= (get i :label) "Silo: Work"))) t)
+            (strictEq (js-call optedIn :some (lambda (i) (= (get i :label) "Silo: Missing"))) false)))))))

@@ -1,12 +1,24 @@
 (module denote.ux
+  (defun validateOptionalType (obj key typeName)
+    (let ((val (js* "obj[key]")))
+      (or (js* "val == null") (= (js* "typeof val") typeName))))
   (defun validateIndex (index)
     (and index (js-call globalThis.Array :isArray (get index :notes))
          (js-call globalThis.Array :isArray (get index :views))
+         (validateOptionalType index "silo" "string")
+         (validateOptionalType index "enableSilos" "boolean")
+         (validateOptionalType index "enableJournal" "boolean")
+         (validateOptionalType index "includeJournal" "boolean")
+         (or (js* "index.silos == null") (js-call globalThis.Array :isArray (get index :silos)))
+         (or (js* "index.journal == null") (= (js* "typeof index.journal") "object"))
          (js-call (get index :notes) :every
            (lambda (note) (and note (= (js* "typeof note.id") "string")
                                   (= (js* "typeof note.title") "string")
                                   (= (js* "typeof note.sequence") "string")
-                                  (js-call globalThis.Array :isArray (get note :tags)))))))
+                                  (js-call globalThis.Array :isArray (get note :tags))
+                                  (validateOptionalType note "silo" "string")
+                                  (validateOptionalType note "isJournal" "boolean")
+                                  (validateOptionalType note "journalDate" "string"))))))
   (defun htmlExcerpt (html maxLen)
     (let* ((raw (or html ""))
            (plain (js-call raw :replace (js* "/<[^>]+>/g") " "))
@@ -17,6 +29,7 @@
   (defun buildPaletteItems (state actions)
     (let ((items (js-array))
           (views (or (get state :views) (js-array)))
+          (silos (or (get state :silos) (js-array)))
           (notes (or (get state :notes) (js-array))))
       (js-call items :push
         (js-object :kind "view" :badge "☰" :label "View: Tree" :group "Views"
@@ -26,6 +39,33 @@
         (js-object :kind "view" :badge "▤" :label "View: Table" :group "Views"
                    :description "Show sortable note metadata table."
                    :run (lambda () (funcall (get actions :activate) "table"))))
+      (when (get state :enableJournal)
+        (js-call items :push
+          (js-object :kind "view" :badge "◷" :label "View: Journal" :group "Views"
+                     :description "Show chronological journal calendar and timeline."
+                     :run (lambda () (funcall (get actions :activate) "journal")))))
+      (when (and (get state :enableJournal) (get state :mutations) (get actions :newJournalEntry))
+        (js-call items :push
+          (js-object :kind "action" :badge "+" :label "New journal entry" :group "Actions"
+                     :description "Open or create today's journal entry."
+                     :run (lambda () (funcall (get actions :newJournalEntry))))))
+      (when (and (get state :enableSilos) (> (js-length silos) 1))
+        (js-call silos :forEach
+          (lambda (s)
+            (let* ((sid (get s :id))
+                   (label (or (get s :label) sid))
+                   (avail (not (= (get s :available) false)))
+                   (active (= sid (get state :silo))))
+              (when avail
+                (js-call items :push
+                  (js-object :kind "silo"
+                             :badge (if active "●" "○")
+                             :label (str "Silo: " label)
+                             :group "Silos"
+                             :description (if active "Current silo" "Switch active Denote silo.")
+                             :run (lambda ()
+                                    (when (get actions :selectSilo)
+                                      (funcall (get actions :selectSilo) sid))))))))))
       (js-call views :forEach
         (lambda (v)
           (js-call items :push
@@ -78,8 +118,9 @@
                                         (js-call (or (get note :tags) (js-array)) :join " "))
                        :run (lambda () (funcall (get actions :openNote) (get note :id)))))))
       items))
-  (defun installUX (doc prefix state openNote refresh runtime)
-    (let* ((win (get doc :defaultView)) (root (js-call doc :getElementById "denote-app"))
+  (defun installUX (doc prefix state openNote refresh runtime extraActions)
+    (let* ((extra (or extraActions (js-object)))
+           (win (get doc :defaultView)) (root (js-call doc :getElementById "denote-app"))
            (domMod (get runtime :dom))
            (httpMod (get runtime :http))
            (excerptCache (new globalThis.Map))
@@ -173,8 +214,19 @@
         (js-object
           :openNote (lambda (id) (funcall openNote id "" t))
           :activate (lambda (tab)
-                      (let ((btn (js-call doc :querySelector (str "[data-webx-tab=\"" tab "\"]"))))
-                        (when btn (js-call btn :click))))
+                      (if (get extra :activateTab)
+                        (funcall (get extra :activateTab) tab)
+                        (let ((btn (js-call doc :querySelector (str "[data-webx-tab=\"" tab "\"]"))))
+                          (when btn (js-call btn :click)))))
+          :selectSilo (lambda (sid)
+                        (if (get extra :selectSilo)
+                          (funcall (get extra :selectSilo) sid)
+                          (let ((sel (js-call doc :getElementById "denote-silo-select")))
+                            (when sel
+                              (put sel :value sid)
+                              (js-call sel :dispatchEvent (new globalThis.Event "change"))))))
+          :newJournalEntry (and (get extra :newJournalEntry)
+                                (lambda () (funcall (get extra :newJournalEntry))))
           :applyView (lambda (view)
                        (let ((input (js-call doc :getElementById "denote-filter"))
                              (sel (js-call doc :getElementById "denote-view")))
@@ -344,7 +396,11 @@
                     (setq searchTicket (1+ searchTicket))
                     (let ((ticket searchTicket))
                       (js-call paletteResults :replaceChildren (js-call domMod :element doc "p" "Searching note contents…"))
-                      (js-call (js-call (js-call httpMod :fetchJson (str prefix "/api/search?q=" (js-call (js* "globalThis") :encodeURIComponent q)))
+                      (js-call (js-call (js-call httpMod :fetchJson
+                                                 (str prefix "/api/search?q="
+                                                      (js-call (js* "globalThis") :encodeURIComponent q)
+                                                      "&silo="
+                                                      (js-call (js* "globalThis") :encodeURIComponent (or (get state :silo) "default"))))
                                 :then (lambda (data)
                                         (when (= ticket searchTicket)
                                           (js-call paletteResults :replaceChildren)

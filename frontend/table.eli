@@ -1,11 +1,16 @@
 (module denote.table
   (import "./reader.eli" makeNode makeEl noteLink noteURL modifiedClick)
+  (import "./journal.eli" filterJournalVisibility)
+  (defun sortValue (note column)
+    (if (= column "date")
+      (js* "String((note && (note.journalDate || note.date)) ?? '')")
+      (js* "String((note && note[column]) ?? '')")))
   (defun sortNotes (notes column descending)
     (let ((result (js-call notes :slice)))
       (js-call result :sort
         (lambda (a b)
-          (let ((va (js* "String(a[column] ?? '')"))
-                (vb (js* "String(b[column] ?? '')")))
+          (let ((va (sortValue a column))
+                (vb (sortValue b column)))
             (cond
              ((and (= column "sequence") (= va "") (not (= vb ""))) 1)
              ((and (= column "sequence") (= vb "") (not (= va ""))) -1)
@@ -104,12 +109,15 @@
       button))
   (defun renderTable (doc panel notes prefix openNote state render dom)
     (let* ((filterInput (js-call doc :getElementById "denote-filter"))
+           (enableJournal (not (not (get state :enableJournal))))
+           (includeJournal (not (not (get state :includeJournal))))
+           (rows (filterJournalVisibility notes enableJournal includeJournal))
            (showSequenceCol (js-call (get state :columns) :includes "sequence"))
            (toolbar (makeEl doc dom "div" "denote-table-toolbar" nil))
            (searchWrap (makeEl doc dom "div" "denote-table-search" nil))
            (backBtn (makeEl doc dom "button" "denote-table-back" "← Tree"))
            (search (makeNode doc dom "input" nil))
-           (count (makeEl doc dom "span" "denote-table-count" (str (js-length notes) " notes")))
+           (count (makeEl doc dom "span" "denote-table-count" (str (js-length rows) " notes")))
            (controls (makeEl doc dom "div" "denote-table-columns" nil))
            (controlsLabel (makeEl doc dom "span" "denote-table-columns-label" "Columns:"))
            (scroller (makeEl doc dom "div" "denote-table-scroll" nil))
@@ -145,7 +153,7 @@
       (js-call controls :setAttribute "role" "group")
       (js-call controls :setAttribute "aria-label" "Toggle columns")
       (js-call controls :append controlsLabel)
-      (js-call (js-array "sequence" "title" "tags" "id" "filename" "directory" "modified") :forEach
+      (js-call (js-array "sequence" "title" "tags" "silo" "date" "id" "filename" "directory" "modified") :forEach
         (lambda (column)
           (let ((active (js-call (get state :columns) :includes column))
                 (button (makeEl doc dom "button" "denote-col-toggle" column)))
@@ -180,7 +188,7 @@
         (js-call linkHeader :append linkLabel)
         (js-call row :append linkHeader))
       (js-call head :append row)
-      (js-call (sortNotes notes (get state :sort) (get state :descending)) :forEach
+      (js-call (sortNotes rows (get state :sort) (get state :descending)) :forEach
         (lambda (note)
           (let ((tr (makeNode doc dom "tr" nil)))
             (js-call (get state :columns) :forEach
@@ -205,6 +213,14 @@
                                   (put filterInput :value (str "+" tag))
                                   (funcall render)))))
                           (js-call td :append tagLink)))))
+                   ((= column "date")
+                    (let ((dateText (or (get note :journalDate) (get note :date) "")))
+                      (if (> (js-length dateText) 0)
+                        (let ((timeEl (makeNode doc dom "time" dateText)))
+                          (js-call timeEl :setAttribute "datetime" dateText)
+                          (js-call td :setAttribute "title" dateText)
+                          (js-call td :append timeEl))
+                        (put td :textContent ""))))
                    (t
                     (let ((text (or (get note column) "")))
                       (put td :textContent text)

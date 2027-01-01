@@ -1,5 +1,6 @@
 (module denote.tree
   (import "./reader.eli" element noteAnchor noteLink modifiedClick)
+  (import "./journal.eli" filterJournalVisibility)
   (defun sequenceParts (sequence)
     (or (js-call (or sequence "") :match (js* "/[0-9]+|[a-zA-Z]+/g")) (js-array)))
   (defun withinPrefix (prefix sequence)
@@ -340,7 +341,10 @@
            (currentId (get opts :currentId))
            (allNotes (or (get opts :allNotes) notes))
            (onCycle (get opts :onCycle))
-           (treeData (buildTreeData notes scope depth))
+           (enableJournal (not (not (get opts :enableJournal))))
+           (includeJournal (not (not (get opts :includeJournal))))
+           (visibleNotes (filterJournalVisibility notes enableJournal includeJournal))
+           (treeData (buildTreeData visibleNotes scope depth))
            (roots (get treeData :roots))
            (nodes (get treeData :nodes))
            (branchEntries (get treeData :branchEntries))

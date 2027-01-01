@@ -1,6 +1,6 @@
 (module denote.test.app
   (import "node:test" describe test)
-  (import "../../assets/dist/denote-app.mjs" initialState shouldRefreshMessage boot)
+  (import "../../assets/dist/denote-app.mjs" initialState metadataCacheKey collapseStoreKey parseRoutePath shouldRefreshMessage boot)
   (import "webx:test-helper" strictEq deepEq)
 
   (describe "denote.app"
@@ -27,6 +27,37 @@
           (strictEq (shouldRefreshMessage (js-object :count 5)) t)
           (strictEq (shouldRefreshMessage (js-object :status "idle" :inFlight false)) t)
           (strictEq (shouldRefreshMessage nil) t)))
+
+      (test "scopes metadataCache and collapseStore keys by prefix and silo"
+        (lambda ()
+          (strictEq (metadataCacheKey "/denote" "default") "denote-metadata-v2:/denote:default")
+          (strictEq (metadataCacheKey "/denote" "work") "denote-metadata-v2:/denote:work")
+          (strictEq (metadataCacheKey "/denote" "") "denote-metadata-v2:/denote:default")
+          (strictEq (collapseStoreKey "/denote" "default") "denote:/denote:default")
+          (strictEq (collapseStoreKey "/denote" "work") "denote:/denote:work")))
+
+      (test "parseRoutePath handles silos, journal, tree scopes, and canonical notes"
+        (lambda ()
+          (deepEq (parseRoutePath "/denote/n/20261226T090000" "" "/denote")
+                  (js-object :kind "note" :id "20261226T090000"))
+          (deepEq (parseRoutePath "/denote/journal" "" "/denote")
+                  (js-object :kind "journal" :silo "default" :scope ""))
+          (deepEq (parseRoutePath "/denote/s/work/journal" "" "/denote")
+                  (js-object :kind "journal" :silo "work" :scope ""))
+          (deepEq (parseRoutePath "/denote/s/work/tree/7a" "" "/denote")
+                  (js-object :kind "tree" :silo "work" :scope "7a"))
+          (deepEq (parseRoutePath "/denote/s/work/" "?prefix=2b" "/denote")
+                  (js-object :kind "tree" :silo "work" :scope "2b"))
+          (deepEq (parseRoutePath "/denote/tree/1a" "" "/denote")
+                  (js-object :kind "tree" :silo "default" :scope "1a"))))
+
+      (test "shouldRefreshMessage filters websocket updates by active silo"
+        (lambda ()
+          (strictEq (shouldRefreshMessage "{\"count\":5,\"silo\":\"work\"}" nil "default") false)
+          (strictEq (shouldRefreshMessage "{\"count\":5,\"silo\":\"work\"}" nil "work") t)
+          (strictEq (shouldRefreshMessage "{\"count\":5,\"silos\":[\"default\",\"work\"]}" nil "default") t)
+          (strictEq (shouldRefreshMessage "{\"count\":5,\"silos\":[\"other\"]}" nil "default") false)
+          (strictEq (shouldRefreshMessage "{\"status\":\"idle\"}" nil "work") t)))
 
       (test "surfaces module load failures through boot catch path"
         (async ()

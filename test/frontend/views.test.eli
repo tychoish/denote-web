@@ -4,9 +4,9 @@
   (import "../../assets/dist/tree.mjs"
           withinPrefix retainAncestors buildTreeData cycleNextState
           effectiveCycleState scopeBreadcrumbs ancestorIdsFor
-          firstNoteForScope bindBranchLink handleBranchKeydown)
-  (import "../../assets/dist/table.mjs" sortNotes copyLinkURL)
-  (import "../../assets/dist/reader.mjs" noteURL textURL srcURL selectTab parseDrawerPairs noteLink)
+          firstNoteForScope bindBranchLink handleBranchKeydown renderTree)
+  (import "../../assets/dist/table.mjs" sortNotes copyLinkURL renderTable)
+  (import "../../assets/dist/reader.mjs" noteURL siloBase journalURL textURL srcURL selectTab parseDrawerPairs metadataFields renderJournalNav noteLink)
   (import "webx:test-helper" strictEq deepEq isNull throws)
 
   (defconst parent
@@ -41,9 +41,14 @@
       (test "mobile tab validation and stable mounted links"
         (lambda ()
           (strictEq (selectTab "reader") "reader")
+          (strictEq (selectTab "journal") "journal")
           (strictEq (selectTab "search") "tree")
           (strictEq (selectTab "invalid") "tree")
           (strictEq (noteURL "/denote" "20261226T090000") "/denote/n/20261226T090000")
+          (strictEq (siloBase "/denote" "default") "/denote")
+          (strictEq (siloBase "/denote" "work") "/denote/s/work")
+          (strictEq (journalURL "/denote" "default") "/denote/journal")
+          (strictEq (journalURL "/denote" "work") "/denote/s/work/journal")
           (strictEq (textURL "/denote" "20261226T090000") "/denote/read/20261226T090000")
           (strictEq (srcURL "/denote" "20261226T090000--a.org") "/denote/src/20261226T090000--a.org")))
 
@@ -246,4 +251,111 @@
             (strictEq (get details :open) false)
             (strictEq focused "summary")
             (handleBranchKeydown (funcall makeKey " " link) details summary link)
-            (strictEq (get details :open) t)))))))
+            (strictEq (get details :open) t))))
+
+      (test "Tree and Table both exclude unsequenced journal notes until opted in"
+        (lambda ()
+          (let* ((makeEl
+                  (lambda (tag)
+                    (let ((node (js-object :tagName tag :attrs (js-object) :children (js-array) :listeners (js-object) :_text "")))
+                      (js-call globalThis.Object :defineProperty node "textContent"
+                        (js-object
+                         :get (lambda ()
+                                (if (> (js-length (get node :children)) 0)
+                                  (js-call (js-call (get node :children) :map
+                                                    (lambda (c) (if (= (js* "typeof c") "string") c (get c :textContent))))
+                                           :join "")
+                                  (get node :_text)))
+                         :set (lambda (val)
+                                (put node :_text (if (js* "val == null") "" (str val)))
+                                (put node :children (js-array)))))
+                      (put node :setAttribute (lambda (k v) (put (get node :attrs) k (str v))))
+                      (put node :getAttribute (lambda (k) (js* "node.attrs[k] ?? null")))
+                      (put node :append (lambda (&rest items)
+                                          (js-call items :forEach
+                                            (lambda (x) (when (js* "x != null") (js-call (get node :children) :push x))))))
+                      (put node :replaceChildren (lambda (&rest items)
+                                                   (put node :children (js-array))
+                                                   (put node :_text "")
+                                                   (js-call items :forEach
+                                                     (lambda (x) (when (js* "x != null") (js-call (get node :children) :push x))))))
+                      (put node :addEventListener (lambda (evType fn) (put (get node :listeners) evType fn)))
+                      (put node :querySelector (lambda (_s) nil))
+                      (put node :closest (lambda (_s) nil))
+                      node)))
+                 (doc (js-object :createElement makeEl :getElementById (lambda (_id) nil) :querySelector (lambda (_s) nil)))
+                 (containsText
+                  (lambda (root target)
+                    (let ((hit false) (walk nil))
+                      (setq walk (lambda (n)
+                                   (cond
+                                    ((= (js* "typeof n") "string") (when (= n target) (setq hit t)))
+                                    ((and n (= (js* "typeof n") "object"))
+                                     (when (= (get n :_text) target) (setq hit t))
+                                     (when (get n :children) (js-call (get n :children) :forEach walk))))))
+                      (funcall walk root)
+                      hit)))
+                 (notes (js-array
+                         (js-object :id "n1" :title "Ordinary" :sequence "" :tags (js-array) :isJournal false :silo "default")
+                         (js-object :id "j1" :title "Daily Log" :sequence "" :tags (js-array "journal") :isJournal t :journalDate "2026-07-02" :silo "default")
+                         (js-object :id "j2" :title "Seq Journal" :sequence "3a" :tags (js-array "journal") :isJournal t :journalDate "2026-07-03" :silo "default")))
+                 (treePanel (funcall makeEl "section"))
+                 (tablePanel (funcall makeEl "section"))
+                 (noop (lambda () nil)))
+            ;; Tree: excluded when enableJournal=t, includeJournal=false
+            (renderTree doc treePanel notes "/denote" noop "" 0 noop nil
+                        (js-object :enableJournal t :includeJournal false))
+            (strictEq (funcall containsText treePanel "Ordinary") t)
+            (strictEq (funcall containsText treePanel "Daily Log") false)
+            (strictEq (funcall containsText treePanel "Seq Journal") t)
+            ;; Tree: included when includeJournal=t
+            (renderTree doc treePanel notes "/denote" noop "" 0 noop nil
+                        (js-object :enableJournal t :includeJournal t))
+            (strictEq (funcall containsText treePanel "Daily Log") t)
+            ;; Table: excluded when enableJournal=t, includeJournal=false
+            (renderTable doc tablePanel notes "/denote" noop
+                         (js-object :sort "sequence" :descending false
+                                    :columns (js-array "sequence" "title" "tags")
+                                    :enableJournal t :includeJournal false)
+                         noop nil)
+            (strictEq (funcall containsText tablePanel "Ordinary") t)
+            (strictEq (funcall containsText tablePanel "Daily Log") false)
+            (strictEq (funcall containsText tablePanel "Seq Journal") t)
+            ;; Table exposes silo and date toggles while hidden by default
+            (strictEq (funcall containsText tablePanel "silo") t)
+            (strictEq (funcall containsText tablePanel "date") t)
+            ;; Table: included when includeJournal=t
+            (renderTable doc tablePanel notes "/denote" noop
+                         (js-object :sort "sequence" :descending false
+                                    :columns (js-array "sequence" "title" "tags" "silo" "date")
+                                    :enableJournal t :includeJournal t)
+                         noop nil)
+            (strictEq (funcall containsText tablePanel "Daily Log") t)
+            (strictEq (funcall containsText tablePanel "2026-07-02") t)
+            (strictEq (funcall containsText tablePanel "default") t))))
+
+      (test "metadataFields and renderJournalNav expose silo, date, and prev/next controls"
+        (lambda ()
+          (let* ((emptyBody (js-object :querySelectorAll (lambda (_s) (js-array))))
+                 (jNote (js-object :id "20260702T090000" :title "Log" :sequence "" :tags (js-array "journal")
+                                   :filename "20260702T090000--log__journal.org"
+                                   :silo "work" :isJournal t :journalDate "2026-07-02"))
+                 (fields (metadataFields jNote emptyBody nil nil (js-object :showSilo t))))
+            (strictEq (js-call fields :some (lambda (p) (and (= (aref p 0) "silo") (= (aref p 1) "work")))) t)
+            (strictEq (js-call fields :some (lambda (p) (and (= (aref p 0) "date") (= (aref p 1) "2026-07-02")))) t))
+          (let* ((doc (js-object :createElement
+                                 (lambda (tag)
+                                   (let ((node (js-object :tagName tag :attrs (js-object) :children (js-array) :listeners (js-object) :textContent "")))
+                                     (put node :setAttribute (lambda (k v) (put (get node :attrs) k (str v))))
+                                     (put node :append (lambda (&rest items)
+                                                         (js-call items :forEach
+                                                           (lambda (x) (when (js* "x != null") (js-call (get node :children) :push x))))))
+                                     (put node :addEventListener (lambda (evType fn) (put (get node :listeners) evType fn)))
+                                     node))))
+                 (nav (renderJournalNav doc
+                        (js-object :prev (js-object :id "p1" :title "Prev" :journalDate "2026-07-01")
+                                   :next (js-object :id "n1" :title "Next" :journalDate "2026-07-03"))
+                        "/denote" (lambda () nil) nil)))
+            (strictEq (js-length (get nav :children)) 2)
+            (strictEq (get (aref (get nav :children) 0) :href) "/denote/n/p1")
+            (strictEq (get (aref (get nav :children) 1) :href) "/denote/n/n1")))))))
