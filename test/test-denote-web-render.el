@@ -96,5 +96,43 @@
             (should-not (string-search ":cite-key:" html))))
       (delete-directory directory t))))
 
+(ert-deftest denote-web-render-unresolvable-org-links ()
+  (let* ((directory (make-temp-file "denote-web-unlinked-" t))
+         (denote-directory directory)
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-index--paths (make-hash-table :test #'equal))
+         (denote-web-index--sequences (make-hash-table :test #'equal))
+         (denote-web-render--cache (make-hash-table :test #'equal))
+         (file (expand-file-name "20261228T100000--links.org" directory)))
+    (unwind-protect
+        (progn
+          (write-region
+           (concat "#+title: Links\n"
+                   "[[https://example.com][Web link]]\n"
+                   "[[info:emacs#Top][Emacs info]]\n"
+                   "[[file:/tmp/missing.org][Missing file]]\n"
+                   "[[elisp:(message \"hi <there>\")][Run elisp]]\n"
+                   "[[id:abc-123][Org ID]]\n"
+                   "[[man:ls][Man page]]\n"
+                   "[[mu4e:msgid:xyz@example][Email msg]]\n"
+                   "[[denote:20990101T000000][Missing note]]\n"
+                   "[[*No such heading][Broken heading]]\n"
+                   "[[file:/tmp/raw.org]]\n")
+           nil file nil 'silent)
+          (denote-web-index-build)
+          (let ((html (denote-web-render-note "20261228T100000" "/denote")))
+            (should (string-match-p "<a href=\"https://example\\.com\">Web link</a>" html))
+            (should (string-match-p "<a href=\"https://www\\.gnu\\.org/software/emacs/manual/html_mono/emacs\\.html#Top\">Emacs info</a>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Not linkable on web (file): file:/tmp/missing\\.org\">Missing file</span>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Not linkable on web (elisp): elisp:(message &quot;hi &lt;there&gt;&quot;)\">Run elisp</span>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Not linkable on web (id): id:abc-123\">Org ID</span>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Not linkable on web: man:ls\">Man page</span>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Not linkable on web: mu4e:msgid:xyz@example\">Email msg</span>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Unresolved Denote link: denote:20990101T000000\">Missing note</span>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Unresolved internal link: \\*No such heading\">Broken heading</span>" html))
+            (should (string-match-p "<span class=\"denote-unlinked-ref\" title=\"Not linkable on web (file): file:/tmp/raw\\.org\">file:/tmp/raw\\.org</span>" html))
+            (should-not (string-search "[BROKEN LINK:" html))))
+      (delete-directory directory t))))
+
 (provide 'test-denote-web-render)
 ;;; test-denote-web-render.el ends here

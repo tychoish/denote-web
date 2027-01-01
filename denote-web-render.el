@@ -6,6 +6,7 @@
 (require 'org)
 (require 'ox-html)
 (require 'url-util)
+(require 'xml)
 (require 'denote-web-markdown)
 
 (defcustom denote-web-show-series 'when-tree-hidden
@@ -146,23 +147,75 @@ Return a plist with :format, :source, and :begin, or nil when absent."
   "Invalidate dependent rendered links after an index change."
   (clrhash denote-web-render--cache))
 
+(defconst denote-web-render--web-link-types
+  '("http" "https" "mailto" "tel")
+  "Org link types that resolve directly to web-safe URLs.")
+
+(defun denote-web-render--unlinked-ref (text tooltip)
+  "Render non-web-linkable link TEXT with an escaped TOOLTIP."
+  (format "<span class=\"denote-unlinked-ref\" title=\"%s\">%s</span>"
+          (xml-escape-string tooltip)
+          text))
+
+(defun denote-web-render--denote-link (link description)
+  "Export a `denote:' LINK with DESCRIPTION or render an unresolved ref."
+  (let* ((raw (or (org-element-property :raw-link link)
+                  (concat "denote:" (org-element-property :path link))))
+         (parts (split-string (org-element-property :path link) "::"))
+         (id (car parts))
+         (search (cadr parts))
+         (note (denote-web-index-get id)))
+    (if note
+        (let ((anchor (denote-web-render--search-anchor id search)))
+          (format "<a href=\"%s/n/%s%s\" data-denote-id=\"%s\">%s</a>"
+                  (org-html-encode-plain-text denote-web-render--prefix)
+                  (url-hexify-string id)
+                  (if (string-empty-p anchor) ""
+                    (concat "#" (url-hexify-string anchor)))
+                  (org-html-encode-plain-text id)
+                  (or description
+                      (org-html-encode-plain-text
+                       (or (plist-get note :title) id)))))
+      (denote-web-render--unlinked-ref
+       (or description (org-html-encode-plain-text id))
+       (format "Unresolved Denote link: %s" raw)))))
+
 (defun denote-web-render--link (link description info)
-  "Export LINK with DESCRIPTION and INFO using stable Denote URLs."
-  (if (equal (org-element-property :type link) "denote")
-      (let* ((parts (split-string (org-element-property :path link) "::"))
-             (id (car parts))
-             (search (cadr parts))
-             (anchor (denote-web-render--search-anchor id search)))
-        (format "<a href=\"%s/n/%s%s\" data-denote-id=\"%s\">%s</a>"
-                (org-html-encode-plain-text denote-web-render--prefix)
-                (url-hexify-string id)
-                (if (string-empty-p anchor) ""
-                  (concat "#" (url-hexify-string anchor)))
-                (org-html-encode-plain-text id)
-                (or description
-                    (org-html-encode-plain-text
-                     (or (plist-get (denote-web-index-get id) :title) id)))))
-    (org-html-link link description info)))
+  "Export LINK with DESCRIPTION and INFO using stable Denote URLs.
+Links that cannot resolve to a web URL render with a tooltip."
+  (let* ((type (org-element-property :type link))
+         (raw (or (org-element-property :raw-link link)
+                  (concat type ":" (org-element-property :path link))))
+         (fallback-text (or description (org-html-encode-plain-text raw))))
+    (cond
+     ((equal type "denote")
+      (denote-web-render--denote-link link description))
+     ((member type denote-web-render--web-link-types)
+      (org-html-link link description info))
+     ((equal type "info")
+      (let ((rendered (condition-case nil
+                          (org-html-link link description info)
+                        (error nil))))
+        (if (and rendered (string-match-p "<a [^>]*href=\"https?://" rendered))
+            rendered
+          (denote-web-render--unlinked-ref
+           fallback-text
+           (format "Not linkable on web (%s): %s" type raw)))))
+     ((member type '("fuzzy" "custom-id" "coderef" "radio"))
+      (let ((rendered (condition-case nil
+                          (org-html-link link description info)
+                        (error nil))))
+        (if (and rendered (not (string-prefix-p "[BROKEN LINK:" rendered)))
+            rendered
+          (denote-web-render--unlinked-ref
+           fallback-text
+           (if (string-match-p "\\`[a-zA-Z][a-zA-Z0-9+.-]*:" raw)
+               (format "Not linkable on web: %s" raw)
+             (format "Unresolved internal link: %s" raw))))))
+     (t
+      (denote-web-render--unlinked-ref
+       fallback-text
+       (format "Not linkable on web (%s): %s" type raw))))))
 
 (defun denote-web-render--drawer (drawer contents info)
   "Suppress leading metadata DRAWER already moved to the metadata pane.
@@ -192,7 +245,7 @@ Other drawers fall back to `org-html-drawer' with CONTENTS and INFO."
            (denote-web-render--extracted-drawer-begins
             (when fm (list (plist-get fm :begin)))))
       (org-export-as 'denote-web-html nil nil t
-                     '(:with-toc nil :section-numbers nil)))))
+                     '(:with-toc nil :section-numbers nil :with-broken-links mark)))))
 
 (defun denote-web-render-note (id &optional prefix)
   "Return HTML for indexed ID under mount PREFIX, caching disk versions."

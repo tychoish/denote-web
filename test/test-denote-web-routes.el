@@ -413,5 +413,23 @@
                  "\\.denote-col-toggle{[^}]*border-radius:999px"
                  css))))
 
+(ert-deftest denote-web-ui-ux-notes-css ()
+  (let ((css (webx-css-render (denote-web-ui-styles))))
+    (should (string-match-p
+             "::-webkit-scrollbar-button{display:none;width:0;height:0;?}"
+             css))
+    (should (string-match-p
+             "\\.denote-tree-breadcrumbs{[^}]*flex-wrap:wrap"
+             css))
+    (should-not (string-match-p
+                 "\\.denote-tree-breadcrumbs{[^}]*overflow-x:auto"
+                 css))
+    (should (string-match-p
+             "\\.denote-tree-crumb-title{[^}]*text-overflow:ellipsis"
+             css))
+    (should (string-match-p
+             "\\.denote-unlinked-ref{[^}]*underline dotted"
+             css))))
+
 (provide 'test-denote-web-routes)
 ;;; test-denote-web-routes.el ends here

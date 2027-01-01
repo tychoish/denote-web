@@ -3,9 +3,10 @@
   (import "../../assets/dist/filter.mjs" parseFilter matchesFilter)
   (import "../../assets/dist/tree.mjs"
           withinPrefix retainAncestors buildTreeData cycleNextState
-          effectiveCycleState scopeBreadcrumbs ancestorIdsFor)
+          effectiveCycleState scopeBreadcrumbs ancestorIdsFor
+          firstNoteForScope bindBranchLink handleBranchKeydown)
   (import "../../assets/dist/table.mjs" sortNotes copyLinkURL)
-  (import "../../assets/dist/reader.mjs" noteURL textURL srcURL selectTab parseDrawerPairs)
+  (import "../../assets/dist/reader.mjs" noteURL textURL srcURL selectTab parseDrawerPairs noteLink)
   (import "webx:test-helper" strictEq deepEq isNull throws)
 
   (defconst parent
@@ -132,4 +133,117 @@
             (deepEq (scopeBreadcrumbs (js-array parent) "7a99")
                     (js-array (js-object :sequence "7a" :title "Parent")
                               (js-object :sequence "7a99" :title "")))
-            (deepEq (scopeBreadcrumbs (js-array parent) "") (js-array))))))))
+            (deepEq (scopeBreadcrumbs (js-array parent) "") (js-array)))))
+
+      (test "firstNoteForScope picks earliest note matching prefix in sequence order"
+        (lambda ()
+          (let* ((a (js-object :id "a" :title "Root" :sequence "7b1c" :tags (js-array)))
+                 (b (js-object :id "b" :title "Child 2" :sequence "7b1c2" :tags (js-array)))
+                 (c (js-object :id "c" :title "Child 1" :sequence "7b1c1" :tags (js-array)))
+                 (other (js-object :id "o" :title "Other" :sequence "7b1c0" :tags (js-array)))
+                 (boundary (js-object :id "x" :title "Boundary" :sequence "7b1c10" :tags (js-array))))
+            (strictEq (get (firstNoteForScope (js-array b c a) "7b1c") :id) "a")
+            (strictEq (get (firstNoteForScope (js-array b c) "7b1c") :id) "c")
+            (isNull (firstNoteForScope (js-array boundary other) "7b1c1"))
+            (isNull (firstNoteForScope (js-array a b) ""))
+            (isNull (firstNoteForScope (js-array a b) "9z")))))
+
+      (test "bindBranchLink toggles on single click, visits on dblclick or Enter, and leaves leaves single-click"
+        (lambda ()
+          (let* ((makeMockEl
+                  (lambda ()
+                    (let ((listeners (js-object))
+                          (attrs (js-object)))
+                      (js-object
+                       :attrs attrs
+                       :open false
+                       :isConnected t
+                       :setAttribute (lambda (k v) (put attrs k v))
+                       :append (lambda () nil)
+                       :addEventListener (lambda (type fn) (put listeners type fn))
+                       :fire (lambda (type ev)
+                               (let ((fn (js* "listeners[type]")))
+                                 (when fn (funcall fn ev))))))))
+                 (makeEvent
+                  (lambda (detail)
+                    (let ((ev (js-object :detail detail :button 0 :prevented false :stopped false)))
+                      (put ev :preventDefault (lambda () (put ev :prevented t)))
+                      (put ev :stopPropagation (lambda () (put ev :stopped t)))
+                      ev)))
+                 (timers (js-array))
+                 (cleared (js-array))
+                 (fakeWin
+                  (js-object
+                   :setTimeout (lambda (fn _ms)
+                                 (js-call timers :push fn)
+                                 (js-length timers))
+                   :clearTimeout (lambda (id)
+                                   (js-call cleared :push id))))
+                 (opened (js-array))
+                 (openNote (lambda (id hash push) (js-call opened :push (js-array id hash push))))
+                 (link (funcall makeMockEl))
+                 (details (funcall makeMockEl)))
+            (bindBranchLink link details "branch-1" openNote fakeWin 200)
+            ;; Single click schedules toggle and does not open note.
+            (js-call link :fire "click" (funcall makeEvent 1))
+            (strictEq (get details :open) false)
+            (strictEq (js-length opened) 0)
+            (strictEq (js-length timers) 1)
+            (funcall (aref timers 0))
+            (strictEq (get details :open) t)
+            (strictEq (js-length opened) 0)
+            ;; Double-click sequence cancels pending toggle and opens note.
+            (js-call link :fire "click" (funcall makeEvent 1))
+            (strictEq (js-length timers) 2)
+            (js-call link :fire "click" (funcall makeEvent 2))
+            (strictEq (js-length cleared) 1)
+            (js-call link :fire "dblclick" (funcall makeEvent 2))
+            (strictEq (get details :open) t)
+            (deepEq opened (js-array (js-array "branch-1" "" t)))
+            ;; Keyboard Enter (detail 0) opens note immediately without toggling.
+            (js-call link :fire "click" (funcall makeEvent 0))
+            (strictEq (get details :open) t)
+            (strictEq (js-length opened) 2)
+            ;; Disconnected node ignores delayed toggle.
+            (js-call link :fire "click" (funcall makeEvent 1))
+            (put details :isConnected false)
+            (funcall (aref timers 2))
+            (strictEq (get details :open) t)
+            ;; Modified click is ignored.
+            (let ((modEv (funcall makeEvent 1)))
+              (put modEv :metaKey t)
+              (js-call link :fire "click" modEv)
+              (strictEq (get modEv :prevented) false))
+            ;; Leaf noteLink still visits immediately on single click.
+            (let* ((leafDoc (js-object :createElement (lambda (_tag) (funcall makeMockEl))))
+                   (leafOpened (js-array))
+                   (leaf (noteLink leafDoc
+                                   (js-object :id "leaf-1" :sequence "" :title "Leaf")
+                                   "/denote"
+                                   (lambda (id hash push) (js-call leafOpened :push (js-array id hash push))))))
+              (js-call leaf :fire "click" (funcall makeEvent 1))
+              (deepEq leafOpened (js-array (js-array "leaf-1" "" t)))))))
+
+      (test "handleBranchKeydown supports ArrowRight, ArrowLeft, and Space on branch link"
+        (lambda ()
+          (let* ((focused nil)
+                 (link (js-object))
+                 (summary (js-object :focus (lambda () (setq focused "summary"))))
+                 (child (js-object :focus (lambda () (setq focused "child"))))
+                 (details (js-object :open false
+                                     :querySelector (lambda (_sel) child)
+                                     :closest (lambda (_sel) nil)))
+                 (makeKey (lambda (key target)
+                            (let ((ev (js-object :key key :target target :prevented false :stopped false)))
+                              (put ev :preventDefault (lambda () (put ev :prevented t)))
+                              (put ev :stopPropagation (lambda () (put ev :stopped t)))
+                              ev))))
+            (handleBranchKeydown (funcall makeKey "ArrowRight" summary) details summary link)
+            (strictEq (get details :open) t)
+            (handleBranchKeydown (funcall makeKey "ArrowRight" summary) details summary link)
+            (strictEq focused "child")
+            (handleBranchKeydown (funcall makeKey "ArrowLeft" summary) details summary link)
+            (strictEq (get details :open) false)
+            (strictEq focused "summary")
+            (handleBranchKeydown (funcall makeKey " " link) details summary link)
+            (strictEq (get details :open) t)))))))

@@ -1,5 +1,5 @@
 (module denote.tree
-  (import "./reader.eli" element noteLink)
+  (import "./reader.eli" element noteAnchor noteLink modifiedClick)
   (defun sequenceParts (sequence)
     (or (js-call (or sequence "") :match (js* "/[0-9]+|[a-zA-Z]+/g")) (js-array)))
   (defun withinPrefix (prefix sequence)
@@ -176,6 +176,89 @@
           (js-call ids :add (get (get cursor :note) :id))
           (setq cursor (get cursor :parent))))
       ids))
+  (defun firstNoteForScope (notes scope)
+    (if (or (not scope) (= (js-length (js-call scope :trim)) 0) (not notes))
+      nil
+      (let ((scoped (js-call notes :filter
+                      (lambda (note)
+                        (let ((seq (or (get note :sequence) "")))
+                          (and (> (js-length seq) 0) (withinPrefix scope seq)))))))
+        (if (= (js-length scoped) 0)
+          nil
+          (progn
+            (js-call scoped :sort compareSequences)
+            (aref scoped 0))))))
+  (defun bindBranchLink (link details id openNote win delayMs)
+    (let ((pending nil)
+          (delay (if (js* "delayMs != null") delayMs 220))
+          (timerHost (or win (js* "globalThis")))
+          (clearPending nil))
+      (setq clearPending
+        (lambda ()
+          (when pending
+            (js-call timerHost :clearTimeout pending)
+            (setq pending nil))))
+      (js-call link :setAttribute "title" "Click to expand or collapse; double-click or press Enter to open")
+      (js-call link :addEventListener "click"
+        (lambda (event)
+          (unless (or (modifiedClick event)
+                      (and (js* "event.button != null") (not (= (get event :button) 0))))
+            (js-call event :preventDefault)
+            (js-call event :stopPropagation)
+            (let ((detail (if (js* "event.detail != null") (get event :detail) 0)))
+              (cond
+               ((= detail 0)
+                (funcall clearPending)
+                (funcall openNote id "" t))
+               ((>= detail 2)
+                (funcall clearPending))
+               (t
+                (funcall clearPending)
+                (setq pending
+                  (js-call timerHost :setTimeout
+                    (lambda ()
+                      (setq pending nil)
+                      (when (not (= (get details :isConnected) false))
+                        (put details :open (not (get details :open)))))
+                    delay))))))))
+      (js-call link :addEventListener "dblclick"
+        (lambda (event)
+          (unless (modifiedClick event)
+            (js-call event :preventDefault)
+            (js-call event :stopPropagation)
+            (funcall clearPending)
+            (funcall openNote id "" t))))
+      clearPending))
+  (defun handleBranchKeydown (event details summary link)
+    (let ((key (get event :key)))
+      (cond
+       ((and (= key "ArrowRight") (not (get details :open)))
+        (js-call event :preventDefault)
+        (js-call event :stopPropagation)
+        (put details :open t))
+       ((and (= key "ArrowRight") (get details :open))
+        (let ((firstChild (js-call details :querySelector ".denote-tree-children > .denote-tree-item summary, .denote-tree-children > .denote-tree-item a")))
+          (when firstChild
+            (js-call event :preventDefault)
+            (js-call event :stopPropagation)
+            (js-call firstChild :focus))))
+       ((and (= key "ArrowLeft") (get details :open))
+        (js-call event :preventDefault)
+        (js-call event :stopPropagation)
+        (put details :open false)
+        (when summary (js-call summary :focus)))
+       ((and (= key "ArrowLeft") (not (get details :open)))
+        (let* ((parentList (js-call details :closest ".denote-tree-children"))
+               (parentDetails (and parentList (js-call parentList :closest "details.denote-tree-branch")))
+               (parentSummary (and parentDetails (js-call parentDetails :querySelector ":scope > summary"))))
+          (when parentSummary
+            (js-call event :preventDefault)
+            (js-call event :stopPropagation)
+            (js-call parentSummary :focus))))
+       ((and link (= key " ") (= (get event :target) link))
+        (js-call event :preventDefault)
+        (js-call event :stopPropagation)
+        (put details :open (not (get details :open)))))))
   (defun buildScopeHeader (doc scope allNotes narrow branchEntries openStates maxBranchDepth onCycle effCycleFn cycleMetaFn)
     (let ((crumbs (scopeBreadcrumbs allNotes scope))
           (hasBranches (> (js-length branchEntries) 0))
@@ -210,13 +293,18 @@
                     (js-call seqSpan :setAttribute "class" "denote-tree-crumb-seq")
                     (js-call btn :append seqSpan)
                     (when (> (js-length (get crumb :title)) 0)
-                      (let ((titleSpan (element doc "span" (str " " (get crumb :title)))))
+                      (let ((titleSpan (element doc "span" (get crumb :title))))
                         (js-call titleSpan :setAttribute "class" "denote-tree-crumb-title")
                         (js-call btn :append titleSpan)))
-                    (js-call btn :setAttribute "title"
-                             (if isCurrent
-                               (str "Current scope: " (get crumb :sequence))
-                               (str "Focus subtree " (get crumb :sequence))))
+                    (let* ((crumbSeq (get crumb :sequence))
+                           (crumbTitle (get crumb :title))
+                           (fullLabel (if (> (js-length crumbTitle) 0)
+                                        (str crumbSeq " " crumbTitle)
+                                        crumbSeq)))
+                      (js-call btn :setAttribute "title"
+                               (if isCurrent
+                                 (str "Current scope: " fullLabel)
+                                 (str "Focus subtree " fullLabel))))
                     (when (and narrow (not isCurrent))
                       (js-call btn :addEventListener "click"
                                (lambda () (funcall narrow (get crumb :sequence)))))
@@ -287,7 +375,9 @@
                  (children (get entry :children))
                  (hasChildren (> (js-length children) 0))
                  (item (element doc "li" nil))
-                 (link (noteLink doc note prefix openNote))
+                 (link (if hasChildren
+                         (noteAnchor doc note prefix nil)
+                         (noteLink doc note prefix openNote nil)))
                  (isCurrent (and currentId (= id currentId))))
             (js-call item :setAttribute "class"
                      (str "denote-tree-item "
@@ -315,12 +405,17 @@
                 (js-call details :setAttribute "data-webx-collapse-id" id)
                 (put details :open isOpen)
                 (js-call summary :setAttribute "class" "denote-tree-row")
+                (js-call summary :setAttribute "aria-expanded" (if isOpen "true" "false"))
                 (js-call summary :setAttribute "title" "Expand or collapse children")
                 (js-call toggle :setAttribute "class" "denote-tree-toggle")
                 (js-call toggle :setAttribute "aria-hidden" "true")
                 (js-call count :setAttribute "class" "denote-tree-count")
                 (js-call count :setAttribute "aria-label" (str (get entry :descendants) " notes inside"))
                 (js-call count :setAttribute "title" (str (get entry :descendants) " descendant notes"))
+                (bindBranchLink link details id openNote (get doc :defaultView) 220)
+                (js-call summary :addEventListener "keydown"
+                         (lambda (event)
+                           (handleBranchKeydown event details summary link)))
                 (js-call summary :append toggle link count)
                 (when (and narrow (> (js-length seq) 0) (not isScopeRoot))
                   (let ((drill (element doc "button" "↦")))
@@ -345,6 +440,7 @@
                            ;; <details> node has been replaced during re-render.
                            (when (get details :isConnected)
                              (let ((nowOpen (not (not (get details :open)))))
+                               (js-call summary :setAttribute "aria-expanded" (if nowOpen "true" "false"))
                                (js-call openStates :set id nowOpen)
                                (when (and store (not forceOpen))
                                  (js-call store :setOpen id nowOpen))
@@ -391,7 +487,11 @@
             (js-call details :setAttribute "data-webx-collapse-id" groupId)
             (put details :open isOpen)
             (js-call summary :setAttribute "class" "denote-tree-row")
+            (js-call summary :setAttribute "aria-expanded" (if isOpen "true" "false"))
             (js-call summary :setAttribute "title" "Expand or collapse unsequenced notes")
+            (js-call summary :addEventListener "keydown"
+              (lambda (event)
+                (handleBranchKeydown event details summary nil)))
             (js-call toggle :setAttribute "class" "denote-tree-toggle")
             (js-call toggle :setAttribute "aria-hidden" "true")
             (js-call label :setAttribute "class" "denote-tree-unsequenced-label")
@@ -405,8 +505,11 @@
             (js-call details :append summary childList)
             (js-call details :addEventListener "toggle"
               (lambda ()
-                (when (and (get details :isConnected) store (not forceOpen))
-                  (js-call store :setOpen groupId (not (not (get details :open)))))))
+                (when (get details :isConnected)
+                  (let ((nowOpen (not (not (get details :open)))))
+                    (js-call summary :setAttribute "aria-expanded" (if nowOpen "true" "false"))
+                    (when (and store (not forceOpen))
+                      (js-call store :setOpen groupId nowOpen))))))
             (js-call item :append details)
             (js-call root :append item))))
       (let ((header (buildScopeHeader doc scope allNotes narrow branchEntries openStates maxBranchDepth
@@ -423,4 +526,5 @@
         (js-call panel :append root))))
   (export sequenceParts withinPrefix retainAncestors compareSequences
           buildTreeData cycleNextState effectiveCycleState cycleStateMeta
-          scopeBreadcrumbs ancestorIdsFor renderTree))
+          scopeBreadcrumbs ancestorIdsFor firstNoteForScope
+          bindBranchLink handleBranchKeydown renderTree))
