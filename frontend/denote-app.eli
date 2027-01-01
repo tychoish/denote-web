@@ -368,17 +368,23 @@
           (let ((ticket (get state :request))
                 (known (js-call (get state :notes) :find (lambda (n) (= (get n :id) id))))
                 (previewed false)
+                (stayInTab (and (not push)
+                                (or (= (get state :tab) "table")
+                                    (= (get state :tab) "journal"))))
                 (runFetch nil))
             (put state :current id)
             (setq treeDirty t)
             (setq journalDirty t)
             (when (and known (or push (not (= (js-call reader :getAttribute "data-note-id") id))))
               (renderReaderPreview doc reader known prefix openNote domMod (funcall readerOptions))
-              (funcall activate "reader")
-              (when (get state :workspace)
-                (js-call (get state :workspace) :afterNavigate (if push "selection" "refresh")
-                         (js-call reader :querySelector ".denote-reader-heading")))
+              (unless stayInTab
+                (funcall activate "reader")
+                (when (get state :workspace)
+                  (js-call (get state :workspace) :afterNavigate (if push "selection" "refresh")
+                           (js-call reader :querySelector ".denote-reader-heading"))))
               (setq previewed t))
+            (when (and (not stayInTab) (not (= (get state :tab) "reader")))
+              (funcall activate "reader"))
             (setq runFetch
               (lambda ()
                 (setq pendingTimer nil)
@@ -394,15 +400,15 @@
                                 (put state :current id)
                                 (renderReader doc reader data prefix openNote (get state :notes)
                                               (get runtime :presentation) domMod (funcall readerOptions))
-                                (funcall activate "reader")
-                                (when (get state :workspace)
-                                  (js-call (get state :workspace) :afterNavigate
-                                           (if (and push (not previewed)) "selection" "refresh")
-                                           (js-call reader :querySelector ".denote-reader-heading")))
-                                (when hash
-                                  (let ((anchor (js-call doc :getElementById
-                                                  (js-call (js* "globalThis") :decodeURIComponent (js-call hash :slice 1)))))
-                                    (when anchor (js-call anchor :scrollIntoView))))))))
+                                (when (= (get state :tab) "reader")
+                                  (when (get state :workspace)
+                                    (js-call (get state :workspace) :afterNavigate
+                                             (if (and push (not previewed)) "selection" "refresh")
+                                             (js-call reader :querySelector ".denote-reader-heading")))
+                                  (when hash
+                                    (let ((anchor (js-call doc :getElementById
+                                                    (js-call (js* "globalThis") :decodeURIComponent (js-call hash :slice 1)))))
+                                      (when anchor (js-call anchor :scrollIntoView)))))))))
                   :catch (lambda (err)
                            (when (= ticket (get state :request))
                              (let ((msg (element doc "p" (str "Unable to load note: " (or (get err :message) err)))))
