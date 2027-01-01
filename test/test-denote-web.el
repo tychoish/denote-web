@@ -7,14 +7,18 @@
 (require 'denote-web)
 
 (ert-deftest denote-web-register-mounts-without-starting-server ()
-  (let ((webx-apps-registry (make-hash-table :test #'eq))
+  (let ((directory (make-temp-file "denote-web-register-" t))
+        (webx-apps-registry (make-hash-table :test #'eq))
         (webx-apps--server nil))
-    (denote-web-register)
-    (should (equal (webx-app-prefix (webx-apps-get 'denote)) "/denote"))
-    (should-not webx-apps--server)
-    (should (= 200 (webx-response-status
-                    (webx-dispatch (webx-app-routes (webx-apps-get 'denote))
-                                   (webx-request-create :method 'GET :path "/")))))))
+    (unwind-protect
+        (let ((denote-directory directory))
+          (denote-web-register)
+          (should (equal (webx-app-prefix (webx-apps-get 'denote)) "/denote"))
+          (should-not webx-apps--server)
+          (should (= 200 (webx-response-status
+                          (webx-dispatch (webx-app-routes (webx-apps-get 'denote))
+                                         (webx-request-create :method 'GET :path "/"))))))
+      (delete-directory directory t))))
 
 (ert-deftest denote-web-stop-preserves-other-apps-and-server ()
   (let ((webx-apps-registry (make-hash-table :test #'eq))
