@@ -431,5 +431,323 @@
              "\\.denote-unlinked-ref{[^}]*underline dotted"
              css))))
 
+(ert-deftest denote-web-routes-default-off-silos-and-journal ()
+  (let* ((primary (make-temp-file "dw-routes-off-primary-" t))
+         (secondary (make-temp-file "dw-routes-off-secondary-" t))
+         (denote-directory primary)
+         (denote-web-enable-silos nil)
+         (denote-web-silo-directories (list secondary))
+         (denote-web-enable-journal nil)
+         (denote-web-include-journal nil)
+         (denote-web-allow-mutations nil)
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-index--sequences (make-hash-table :test #'equal))
+         (denote-web-index--silo-sequences (make-hash-table :test #'equal))
+         (denote-web-index--paths (make-hash-table :test #'equal)))
+    (unwind-protect
+        (progn
+          (setf (map-elt denote-web-index--ids "20261226T090000")
+                (list :id "20261226T090000" :title "Ordinary" :sequence ""
+                      :path (expand-file-name "20261226T090000--ordinary__journal.org" primary)
+                      :tags '("journal") :silo "default" :is-journal t
+                      :journal-date "2026-12-26"))
+          ;; /api/silos returns only default silo when silos disabled.
+          (let* ((resp (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/api/silos")))
+                 (json (json-parse-string (webx-response-body resp))))
+            (should (= 200 (webx-response-status resp)))
+            (should (eq :false (map-elt json "enableSilos")))
+            (should (= 1 (length (map-elt json "silos"))))
+            (let ((entry (aref (map-elt json "silos") 0)))
+              (should (equal "default" (map-elt entry "id")))
+              (should (eq t (map-elt entry "default")))
+              (should (eq t (map-elt entry "available")))
+              (should (= 1 (map-elt entry "noteCount")))
+              (should (= 0 (map-elt entry "journalCount")))))
+          ;; Journal and secondary silo routes return 404 when disabled.
+          (dolist (path '("/api/journal" "/journal" "/journal/browse"
+                          "/s/other/" "/s/other/tree/7a" "/s/other/journal"
+                          "/s/other/browse" "/s/other/journal/browse"
+                          "/s/other/tags" "/s/other/tags/work"))
+            (should (= 404 (webx-response-status
+                            (webx-dispatch
+                             (denote-web-routes)
+                             (webx-request-create :method 'GET :path path))))))
+          ;; POST /api/journal returns 403 when mutations disabled.
+          (should (= 403 (webx-response-status
+                          (webx-dispatch
+                           (denote-web-routes)
+                           (webx-request-create :method 'POST :path "/api/journal")))))
+          ;; POST /api/journal returns 404 when mutations enabled but journal disabled.
+          (let ((denote-web-allow-mutations t))
+            (should (= 404 (webx-response-status
+                            (webx-dispatch
+                             (denote-web-routes)
+                             (webx-request-create :method 'POST :path "/api/journal"))))))
+          ;; /api/index.json leaves note as ordinary and flags false when disabled.
+          (let* ((resp (denote-web-routes-index
+                        (webx-request-create :method 'GET :path "/api/index.json")))
+                 (json (json-parse-string (webx-response-body resp)))
+                 (note (aref (map-elt json "notes") 0)))
+            (should (= 200 (webx-response-status resp)))
+            (should (equal "default" (map-elt json "silo")))
+            (should (eq :false (map-elt json "enableSilos")))
+            (should (eq :false (map-elt json "enableJournal")))
+            (should (eq :false (map-elt json "includeJournal")))
+            (should (eq :null (map-elt json "journal")))
+            (should (= 1 (length (map-elt json "notes"))))
+            (should (equal "default" (map-elt note "silo")))
+            (should (eq :false (map-elt note "isJournal")))
+            (should (eq :null (map-elt note "journalDate"))))
+          ;; Shell omits silo switcher, Journal button, and Include journal checkbox.
+          (let ((html (webx-response-body
+                       (denote-web-routes-shell
+                        (webx-request-create :prefix "/denote")))))
+            (should (string-search "data-silo=\"default\"" html))
+            (should (string-search "data-enable-silos=\"false\"" html))
+            (should (string-search "data-enable-journal=\"false\"" html))
+            (should (string-search "data-include-journal=\"false\"" html))
+            (should-not (string-search "id=\"denote-silo-select\"" html))
+            (should-not (string-search "id=\"denote-toggle-journal\"" html))
+            (should-not (string-search "id=\"denote-include-journal\"" html))
+            (should-not (string-search "id=\"denote-journal\"" html))))
+      (delete-directory primary t)
+      (delete-directory secondary t))))
+
+(ert-deftest denote-web-routes-silos-and-journal-enabled ()
+  (let* ((root (make-temp-file "dw-routes-on-" t))
+         (primary (expand-file-name "primary/" root))
+         (work (expand-file-name "work/" root))
+         (missing (expand-file-name "missing/" root))
+         (jdir (expand-file-name "journal/" primary))
+         (denote-directory primary)
+         (denote-web-enable-silos t)
+         (denote-web-silo-directories (list work missing))
+         (denote-web-silo-include-missing nil)
+         (denote-web-enable-journal t)
+         (denote-web-include-journal nil)
+         (denote-web-journal-directory nil)
+         (denote-web-journal-keywords nil)
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-index--sequences (make-hash-table :test #'equal))
+         (denote-web-index--silo-sequences (make-hash-table :test #'equal))
+         (denote-web-index--paths (make-hash-table :test #'equal)))
+    (unwind-protect
+        (progn
+          (make-directory jdir t)
+          (make-directory work t)
+          (write-region "#+title: Primary Note\nprimary body\n" nil
+                        (expand-file-name "20260701T100000==7a--primary-note__notes.org" primary)
+                        nil 'silent)
+          (write-region "#+title: July Entry\njournal one\n" nil
+                        (expand-file-name "20260702T090000--july-entry__journal.org" jdir)
+                        nil 'silent)
+          (write-region "#+title: Aug Entry\njournal two\n" nil
+                        (expand-file-name "20260803T090000--aug-entry__journal.org" jdir)
+                        nil 'silent)
+          (write-region "#+title: Work Note\nwork body\n" nil
+                        (expand-file-name "20260704T100000==7a--work-note__work.org" work)
+                        nil 'silent)
+          (denote-web-index-build)
+          ;; /api/silos lists default, work, and unavailable missing silo.
+          (let* ((resp (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/api/silos")))
+                 (json (json-parse-string (webx-response-body resp)))
+                 (silos (map-elt json "silos")))
+            (should (= 200 (webx-response-status resp)))
+            (should (eq t (map-elt json "enableSilos")))
+            (should (= 3 (length silos)))
+            (should (= 3 (map-elt (aref silos 0) "noteCount")))
+            (should (= 2 (map-elt (aref silos 0) "journalCount")))
+            (should (equal "work" (map-elt (aref silos 1) "id")))
+            (should (= 1 (map-elt (aref silos 1) "noteCount")))
+            (should (equal "missing" (map-elt (aref silos 2) "id")))
+            (should (eq :false (map-elt (aref silos 2) "available"))))
+          ;; Unavailable silo returns 404 on /s/:silo/ and /api/index.json?silo=.
+          (should (= 404 (webx-response-status
+                          (webx-dispatch
+                           (denote-web-routes)
+                           (webx-request-create :method 'GET :path "/s/missing/")))))
+          (should (= 404 (webx-response-status
+                          (denote-web-routes-index
+                           (webx-request-create :method 'GET
+                                                :query '(("silo" . "missing")))))))
+          ;; /api/index.json excludes unsequenced journal notes by default.
+          (let* ((resp (denote-web-routes-index
+                        (webx-request-create :method 'GET :path "/api/index.json")))
+                 (json (json-parse-string (webx-response-body resp))))
+            (should (= 200 (webx-response-status resp)))
+            (should (eq t (map-elt json "enableSilos")))
+            (should (eq t (map-elt json "enableJournal")))
+            (should (eq :false (map-elt json "includeJournal")))
+            (should (= 1 (length (map-elt json "notes"))))
+            (should (= 2 (map-elt (map-elt json "journal") "count"))))
+          ;; ?includeJournal=true includes unsequenced journal notes.
+          (let* ((resp (denote-web-routes-index
+                        (webx-request-create :method 'GET
+                                             :query '(("includeJournal" . "true")))))
+                 (json (json-parse-string (webx-response-body resp))))
+            (should (eq t (map-elt json "includeJournal")))
+            (should (= 3 (length (map-elt json "notes")))))
+          ;; ?silo=work scopes /api/index.json to work silo.
+          (let* ((resp (denote-web-routes-index
+                        (webx-request-create :method 'GET
+                                             :query '(("silo" . "work")))))
+                 (json (json-parse-string (webx-response-body resp)))
+                 (note (aref (map-elt json "notes") 0)))
+            (should (equal "work" (map-elt json "silo")))
+            (should (= 1 (length (map-elt json "notes"))))
+            (should (equal "work" (map-elt note "silo"))))
+          ;; /api/journal returns timeline, months, and calendar day counts.
+          (let* ((resp (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/api/journal"
+                                             :query '(("year" . "2026") ("month" . "7")))))
+                 (json (json-parse-string (webx-response-body resp)))
+                 (cal (map-elt json "calendar"))
+                 (days (map-elt cal "days")))
+            (should (= 200 (webx-response-status resp)))
+            (should (equal "default" (map-elt json "silo")))
+            (should (eq t (map-elt json "available")))
+            (should (= 2 (map-elt json "count")))
+            (should (= 2026 (map-elt json "year")))
+            (should (= 7 (map-elt json "month")))
+            (should (= 1 (map-elt days "2")))
+            (should (= 2 (length (map-elt json "months"))))
+            (should (= 1 (length (map-elt json "groups")))))
+          ;; Invalid month on /api/journal returns 400.
+          (should (= 400 (webx-response-status
+                          (webx-dispatch
+                           (denote-web-routes)
+                           (webx-request-create :method 'GET :path "/api/journal"
+                                                :query '(("month" . "13")))))))
+          ;; Canonical /api/notes/:id resolves across silos and enriches journal prev/next.
+          (let* ((resp (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/api/notes/20260702T090000")))
+                 (json (json-parse-string (webx-response-body resp)))
+                 (journal (map-elt json "journal")))
+            (should (= 200 (webx-response-status resp)))
+            (should (equal "2026-07-02" (map-elt journal "date")))
+            (should (eq :null (map-elt journal "prev")))
+            (should (equal "20260803T090000" (map-elt (map-elt journal "next") "id"))))
+          (let* ((resp (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/api/notes/20260704T100000")))
+                 (json (json-parse-string (webx-response-body resp))))
+            (should (= 200 (webx-response-status resp)))
+            (should (equal "work" (map-elt (map-elt json "note") "silo")))
+            (should-not (map-elt json "journal")))
+          ;; Shell renders switcher, Journal button, and unchecked Include journal.
+          (let ((html (webx-response-body
+                       (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/s/work/"
+                                             :prefix "/denote")))))
+            (should (string-search "data-silo=\"work\"" html))
+            (should (string-search "data-enable-silos=\"true\"" html))
+            (should (string-search "data-enable-journal=\"true\"" html))
+            (should (string-search "id=\"denote-silo-select\"" html))
+            (should (string-search "value=\"work\" selected" html))
+            (should-not (string-search "value=\"missing\"" html))
+            (should (string-search "id=\"denote-toggle-journal\"" html))
+            (should (string-search "id=\"denote-include-journal\"" html))
+            (should-not (string-match-p
+                         "id=\"denote-include-journal\"[^>]*checked=" html)))
+          ;; /journal and /s/work/journal activate journal tab.
+          (let ((html (webx-response-body
+                       (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/journal"
+                                             :prefix "/denote")))))
+            (should (string-search "data-tab=\"journal\"" html)))
+          ;; Canonical /n/:id in work silo sets data-silo="work".
+          (let ((html (webx-response-body
+                       (webx-dispatch
+                        (denote-web-routes)
+                        (webx-request-create :method 'GET :path "/n/20260704T100000"
+                                             :prefix "/denote")))))
+            (should (string-search "data-silo=\"work\"" html))
+            (should (string-search "data-tab=\"reader\"" html))))
+      (delete-directory root t))))
+
+(ert-deftest denote-web-routes-search-scopes-silo-and-external-journal ()
+  (skip-unless (executable-find "rg"))
+  (let* ((root (make-temp-file "dw-routes-search-" t))
+         (primary (expand-file-name "primary/" root))
+         (work (expand-file-name "work/" root))
+         (ext-journal (expand-file-name "ext-journal/" root))
+         (denote-directory primary)
+         (denote-web-enable-silos t)
+         (denote-web-silo-directories (list work))
+         (denote-web-enable-journal t)
+         (denote-web-journal-directory ext-journal)
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-index--sequences (make-hash-table :test #'equal))
+         (denote-web-index--silo-sequences (make-hash-table :test #'equal))
+         (denote-web-index--paths (make-hash-table :test #'equal)))
+    (unwind-protect
+        (progn
+          (make-directory primary t)
+          (make-directory work t)
+          (make-directory ext-journal t)
+          (write-region "shared-needle in primary\n" nil
+                        (expand-file-name "20260701T100000--p.org" primary) nil 'silent)
+          (write-region "shared-needle in work\n" nil
+                        (expand-file-name "20260702T100000--w.org" work) nil 'silent)
+          (write-region "shared-needle in journal\n" nil
+                        (expand-file-name "20260703T100000--j__journal.org" ext-journal)
+                        nil 'silent)
+          (denote-web-index-build)
+          ;; Default silo includes external journal dir but not work silo.
+          (let ((result nil)
+                (req (webx-request-create :query '(("q" . "shared-needle")))))
+            (setf (webx-request-state req)
+                  (list :webx-respond (lambda (_req resp) (setq result resp))))
+            (should (eq :async (denote-web-routes-search req)))
+            (let ((deadline (+ (float-time) 5)))
+              (while (and (not result) (< (float-time) deadline))
+                (accept-process-output nil 0.05)))
+            (should result)
+            (let* ((json (json-parse-string (webx-response-body result)))
+                   (ids (append (map-elt json "ids") nil)))
+              (should (equal "default" (map-elt json "silo")))
+              (should (member "20260701T100000" ids))
+              (should (member "20260703T100000" ids))
+              (should-not (member "20260702T100000" ids))))
+          ;; ?silo=work searches only work silo.
+          (let ((result nil)
+                (req (webx-request-create :query '(("q" . "shared-needle") ("silo" . "work")))))
+            (setf (webx-request-state req)
+                  (list :webx-respond (lambda (_req resp) (setq result resp))))
+            (should (eq :async (denote-web-routes-search req)))
+            (let ((deadline (+ (float-time) 5)))
+              (while (and (not result) (< (float-time) deadline))
+                (accept-process-output nil 0.05)))
+            (should result)
+            (let* ((json (json-parse-string (webx-response-body result)))
+                   (ids (append (map-elt json "ids") nil)))
+              (should (equal "work" (map-elt json "silo")))
+              (should (equal '("20260702T100000") ids)))))
+      (delete-directory root t))))
+
+(ert-deftest denote-web-routes-index-updated-broadcasts-silo ()
+  (let ((events nil))
+    (cl-letf (((symbol-function 'webx-apps-ws-hub) (lambda () 'hub))
+              ((symbol-function 'webx-ws-broadcast)
+               (lambda (_hub event payload)
+                 (push (cons event payload) events))))
+      (denote-web-routes-index-updated
+       '((:id "1" :path "/a.org" :silo "default" :title "A"))
+       '((:id "1" :path "/a.org" :silo "default" :title "A")
+         (:id "2" :path "/b.org" :silo "work" :title "B")))
+      (let ((payload (cdr (assoc "index-updated" events))))
+        (should payload)
+        (should (= 2 (plist-get payload :count)))
+        (should (equal "work" (plist-get payload :silo)))
+        (should (equal ["work"] (plist-get payload :silos)))))))
+
 (provide 'test-denote-web-routes)
 ;;; test-denote-web-routes.el ends here
