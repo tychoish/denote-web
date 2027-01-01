@@ -109,8 +109,6 @@ Return a cons cell (KEYWORDS . FUNCTION-P)."
       (cons (list denote-journal-keyword) nil))
      ((null denote-journal-keyword)
       (cons nil nil))
-     ((proper-list-p denote-journal-keyword)
-      (cons (copy-sequence denote-journal-keyword) nil))
      ((functionp denote-journal-keyword)
       (when (and denote-web-enable-journal
                  (not denote-web-journal--warned-fn-keyword))
@@ -119,6 +117,8 @@ Return a cons cell (KEYWORDS . FUNCTION-P)."
          "Denote web: skipping function-valued denote-journal-keyword; using fallback %S"
          denote-web-journal-fallback-keywords))
       (cons (copy-sequence denote-web-journal-fallback-keywords) t))
+     ((proper-list-p denote-journal-keyword)
+      (cons (copy-sequence denote-journal-keyword) nil))
      (t (cons (copy-sequence denote-web-journal-fallback-keywords) nil))))
    (t (cons (copy-sequence denote-web-journal-fallback-keywords) nil))))
 
