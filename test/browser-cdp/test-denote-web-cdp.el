@@ -332,12 +332,14 @@
                    })()")))
       (should (member '("started" "—") fields))
       (should (member '("finished" "—") fields)))
-    (cdp-page-route-abort page "**/api/index.json*")
+    (cdp-network-enable (cdp-page-session page))
+    (cdp-send (cdp-page-session page) "Network.setBlockedURLs"
+              '(:urls ["*/api/index.json*"]))
     (cdp-page-reload-wait page)
     (cdp-page-expect-text page "#denote-cache-status" "Offline" :contains t)
     (cdp-page-wait-until
      page (lambda () (> (cdp-page-eval page "document.querySelectorAll('#denote-tree details').length") 0)))
-    (cdp-page-unroute page "**/api/index.json*")
+    (cdp-send (cdp-page-session page) "Network.setBlockedURLs" '(:urls []))
     (cdp-page-click page "#denote-toggle-library")
     (cdp-page-click page "#denote-refresh")
     (cdp-page-expect-text page "#denote-cache-status" "synced locally" :contains t)
