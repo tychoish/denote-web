@@ -6,6 +6,7 @@
     "tree.eli",
     "table.eli",
     "reader.eli",
+    "journal.eli",
     "ux.eli"
   ],
   "outDir": "assets/raw",

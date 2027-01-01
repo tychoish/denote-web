@@ -1,0 +1,196 @@
+(module denote.test.journal
+  (import "node:test" describe test)
+  (import "../../assets/dist/journal.mjs"
+          isJournalNote journalDateOf isExcludedJournalNote filterJournalVisibility
+          monthKey shiftMonth buildJournalGroups buildMonthCalendar
+          journalNeighbors renderJournal)
+  (import "webx:test-helper" strictEq deepEq isNull)
+
+  (defun makeFakeDoc ()
+    (let ((makeNode nil))
+      (setq makeNode
+        (lambda (tag)
+          (let ((node (js-object
+                       :tagName (js-call tag :toUpperCase)
+                       :attrs (js-object)
+                       :children (js-array)
+                       :listeners (js-object)
+                       :open false
+                       :_text "")))
+            (js-call globalThis.Object :defineProperty node "textContent"
+              (js-object
+               :get (lambda ()
+                      (if (> (js-length (get node :children)) 0)
+                        (js-call (js-call (get node :children) :map
+                                          (lambda (c) (if (= (js* "typeof c") "string") c (get c :textContent))))
+                                 :join "")
+                        (get node :_text)))
+               :set (lambda (val)
+                      (put node :_text (if (js* "val == null") "" (str val)))
+                      (put node :children (js-array)))))
+            (put node :setAttribute (lambda (k v) (put (get node :attrs) k (str v))))
+            (put node :getAttribute (lambda (k) (js* "node.attrs[k] ?? null")))
+            (put node :append
+              (lambda (&rest items)
+                (js-call items :forEach
+                  (lambda (item)
+                    (when (js* "item != null")
+                      (js-call (get node :children) :push item))))))
+            (put node :replaceChildren
+              (lambda (&rest items)
+                (put node :children (js-array))
+                (put node :_text "")
+                (js-call items :forEach
+                  (lambda (item)
+                    (when (js* "item != null")
+                      (js-call (get node :children) :push item))))))
+            (put node :addEventListener
+              (lambda (type fn) (put (get node :listeners) type fn)))
+            (put node :fire
+              (lambda (type ev)
+                (let ((fn (js* "node.listeners[type]")))
+                  (when fn (funcall fn (or ev (js-object :preventDefault (lambda () nil)
+                                                         :stopPropagation (lambda () nil))))))))
+            (put node :querySelector
+              (lambda (_sel) nil))
+            (put node :closest
+              (lambda (_sel) nil))
+            node)))
+      (js-object :createElement makeNode)))
+
+  (defun hasClass (node cls)
+    (= (or (get node :className) (js-call node :getAttribute "class") "") cls))
+  (defun findNodes (root pred)
+    (let ((found (js-array))
+          (walk nil))
+      (setq walk
+        (lambda (node)
+          (when (and node (= (js* "typeof node") "object"))
+            (when (funcall pred node) (js-call found :push node))
+            (when (get node :children)
+              (js-call (get node :children) :forEach walk)))))
+      (funcall walk root)
+      found))
+
+  (describe "denote.journal"
+    (lambda ()
+      (test "isJournalNote and journalDateOf resolve explicit dates and IDs"
+        (lambda ()
+          (strictEq (isJournalNote (js-object :isJournal t)) t)
+          (strictEq (isJournalNote (js-object :isJournal false)) false)
+          (strictEq (isJournalNote nil) false)
+          (strictEq (journalDateOf (js-object :id "20260702T090000" :journalDate "2026-07-02")) "2026-07-02")
+          (strictEq (journalDateOf (js-object :id "20251015T083000")) "2025-10-15")
+          (strictEq (journalDateOf (js-object :id "invalid")) "")))
+
+      (test "filterJournalVisibility excludes only unsequenced journal notes when opted out"
+        (lambda ()
+          (let* ((plain (js-object :id "p" :sequence "" :isJournal false))
+                 (jUnseq (js-object :id "j1" :sequence "" :isJournal t))
+                 (jSeq (js-object :id "j2" :sequence "3a" :isJournal t))
+                 (notes (js-array plain jUnseq jSeq)))
+            (deepEq (js-call (filterJournalVisibility notes false false) :map (lambda (n) (get n :id)))
+                    (js-array "p" "j1" "j2"))
+            (deepEq (js-call (filterJournalVisibility notes t false) :map (lambda (n) (get n :id)))
+                    (js-array "p" "j2"))
+            (deepEq (js-call (filterJournalVisibility notes t t) :map (lambda (n) (get n :id)))
+                    (js-array "p" "j1" "j2"))
+            (strictEq (isExcludedJournalNote jUnseq t false) t)
+            (strictEq (isExcludedJournalNote jSeq t false) false))))
+
+      (test "buildJournalGroups orders newest year/month first and groups same-day entries"
+        (lambda ()
+          (let* ((e1 (js-object :id "20251001T080000" :title "Oct" :journalDate "2025-10-01"))
+                 (e2 (js-object :id "20260702T080000" :title "Morning" :journalDate "2026-07-02"))
+                 (e3 (js-object :id "20260702T200000" :title "Evening" :journalDate "2026-07-02"))
+                 (e4 (js-object :id "20260301T090000" :title "Mar" :journalDate "2026-03-01"))
+                 (groups (buildJournalGroups (js-array e1 e2 e3 e4))))
+            (deepEq (js-call groups :map (lambda (y) (get y :year)))
+                    (js-array 2026 2025))
+            (deepEq (js-call (get (aref groups 0) :months) :map (lambda (m) (get m :key)))
+                    (js-array "2026-07" "2026-03"))
+            (let ((julDays (get (aref (get (aref groups 0) :months) 0) :days)))
+              (strictEq (js-length julDays) 1)
+              (strictEq (get (aref julDays 0) :date) "2026-07-02")
+              (deepEq (js-call (get (aref julDays 0) :entries) :map (lambda (e) (get e :title)))
+                      (js-array "Evening" "Morning"))))))
+
+      (test "buildMonthCalendar handles leap years, boundaries, counts, and today"
+        (lambda ()
+          (let* ((entries (js-array
+                           (js-object :id "20240229T090000" :journalDate "2024-02-29")
+                           (js-object :id "20240229T180000" :journalDate "2024-02-29")
+                           (js-object :id "20240201T080000" :journalDate "2024-02-01")))
+                 (leap (buildMonthCalendar entries 2024 2 "2024-02-29"))
+                 (nonLeap (buildMonthCalendar (js-array) 2026 2 "2026-02-10"))
+                 (centuryLeap (buildMonthCalendar (js-array) 2000 2 "2000-02-01"))
+                 (centuryCommon (buildMonthCalendar (js-array) 1900 2 "1900-02-01")))
+            (strictEq (get leap :daysInMonth) 29)
+            (strictEq (get leap :firstWeekday) 4)
+            (strictEq (get (get leap :days) "29") 2)
+            (strictEq (get (get leap :days) "1") 1)
+            (strictEq (get nonLeap :daysInMonth) 28)
+            (strictEq (get centuryLeap :daysInMonth) 29)
+            (strictEq (get centuryCommon :daysInMonth) 28)
+            (deepEq (shiftMonth 2026 1 -1) (js-object :year 2025 :month 12 :key "2025-12"))
+            (deepEq (shiftMonth 2026 12 1) (js-object :year 2027 :month 1 :key "2027-01")))))
+
+      (test "journalNeighbors returns chronological prev and next bounds"
+        (lambda ()
+          (let* ((a (js-object :id "20260101T090000" :journalDate "2026-01-01" :title "Jan"))
+                 (b (js-object :id "20260201T090000" :journalDate "2026-02-01" :title "Feb"))
+                 (c (js-object :id "20260301T090000" :journalDate "2026-03-01" :title "Mar"))
+                 (list (js-array c a b)))
+            (let ((nA (journalNeighbors list "20260101T090000"))
+                  (nB (journalNeighbors list "20260201T090000"))
+                  (nC (journalNeighbors list "20260301T090000")))
+              (isNull (get nA :prev))
+              (strictEq (get (get nA :next) :id) "20260201T090000")
+              (strictEq (get (get nB :prev) :id) "20260101T090000")
+              (strictEq (get (get nB :next) :id) "20260301T090000")
+              (strictEq (get (get nC :prev) :id) "20260201T090000")
+              (isNull (get nC :next))
+              (isNull (journalNeighbors list "missing"))))))
+
+      (test "renderJournal renders calendar grid, semantic time, aria-current, and empty state"
+        (lambda ()
+          (let* ((doc (makeFakeDoc))
+                 (panel (js-call doc :createElement "section"))
+                 (shifted (js-array))
+                 (opened (js-array))
+                 (created 0)
+                 (entries (js-array
+                           (js-object :id "20260702T090000" :title "Morning" :filename "20260702T090000--morning__journal.org" :journalDate "2026-07-02" :sequence "")
+                           (js-object :id "20260702T200000" :title "Evening" :filename "20260702T200000--evening__journal.md" :journalDate "2026-07-02" :sequence "")
+                           (js-object :id "20260710T100000" :title "Ten" :filename "20260710T100000--ten__journal.org" :journalDate "2026-07-10" :sequence ""))))
+            (renderJournal doc panel
+              (js-object :entries entries :year 2026 :month 7 :today "2026-07-10"
+                         :currentId "20260710T100000" :prefix "/denote"
+                         :openNote (lambda (id hash push) (js-call opened :push (js-array id hash push)))
+                         :onMonthChange (lambda (y m) (js-call shifted :push (js-array y m)))
+                         :canCreate t
+                         :onCreate (lambda () (setq created (1+ created)))))
+            (let ((grids (findNodes panel (lambda (n) (= (js-call n :getAttribute "role") "grid"))))
+                  (todayEls (findNodes panel (lambda (n) (= (js-call n :getAttribute "aria-current") "date"))))
+                  (currentLinks (findNodes panel (lambda (n) (= (js-call n :getAttribute "aria-current") "page"))))
+                  (prevBtns (findNodes panel (lambda (n) (hasClass n "denote-journal-cal-prev"))))
+                  (nextBtns (findNodes panel (lambda (n) (hasClass n "denote-journal-cal-next"))))
+                  (newBtns (findNodes panel (lambda (n) (hasClass n "denote-journal-new"))))
+                  (timeEls (findNodes panel (lambda (n) (= (get n :tagName) "TIME")))))
+              (strictEq (js-length grids) 1)
+              (strictEq (js-length todayEls) 1)
+              (strictEq (js-length currentLinks) 1)
+              (strictEq (js-length newBtns) 1)
+              (strictEq (> (js-length timeEls) 28) t)
+              (js-call (aref prevBtns 0) :fire "click")
+              (js-call (aref nextBtns 0) :fire "click")
+              (deepEq shifted (js-array (js-array 2026 6) (js-array 2026 8)))
+              (js-call (aref newBtns 0) :fire "click")
+              (strictEq created 1))
+            ;; Empty + unavailable state
+            (renderJournal doc panel (js-object :entries (js-array) :unavailable t :canCreate false))
+            (let ((empty (findNodes panel (lambda (n) (hasClass n "denote-journal-empty"))))
+                  (newBtns (findNodes panel (lambda (n) (hasClass n "denote-journal-new")))))
+              (strictEq (js-length empty) 1)
+              (strictEq (get (aref empty 0) :textContent) "Journal directory is unavailable.")
+              (strictEq (js-length newBtns) 0))))))))
