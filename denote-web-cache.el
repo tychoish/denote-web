@@ -142,31 +142,50 @@ Returns the number of merged entries."
                          "webx-dom" "commonmark-gfm"
                          "modus-themes" "denote" "denote-sequence")))))
 
+(defun denote-web-cache--index-snapshot ()
+  "Return readable alist of minimal note metadata for warm-up link resolution."
+  (let (alist)
+    (map-do (lambda (id note)
+              (push (cons id (list :id id
+                                   :path (plist-get note :path)
+                                   :title (plist-get note :title)
+                                   :silo (plist-get note :silo)))
+                    alist))
+            denote-web-index--ids)
+    alist))
+
 (defun denote-web-cache--render-loop-form (entries-sym mount)
   "Build an isolated Elisp form rendering ENTRIES-SYM under MOUNT."
   `(let ((out nil))
      (dolist (entry ,entries-sym)
-       (pcase-let ((`(,id ,path ,key) entry))
+       (pcase-let ((`(,id ,path ,key . ,rest) entry))
          (when (and path (file-readable-p path))
            (condition-case nil
                (with-temp-buffer
                  (insert-file-contents path)
-                 (let ((html (denote-web-render--export-buffer path ,mount)))
+                 (let ((html (denote-web-render--export-buffer
+                              path ,mount (car rest))))
                    (push (cons id (cons key html)) out)))
              (error nil)))))
      out))
 
-(defun denote-web-cache--spawn-sprite-worker (entries mount load-dirs finish-fn)
+(defun denote-web-cache--spawn-sprite-worker
+    (entries mount load-dirs finish-fn &optional index-snapshot)
   "Run warm-up ENTRIES for MOUNT via `sprite-worker-run-async'.
-LOAD-DIRS are passed to the child `load-path'.  Calls FINISH-FN with the
-number of merged entries when the worker settles."
+LOAD-DIRS are passed to the child `load-path'.  INDEX-SNAPSHOT seeds
+`denote-web-index--ids' so `denote:' links resolve during warm-up.
+Calls FINISH-FN with the number of merged entries when the worker settles."
   (let (job settled)
     (setq job
           (sprite-worker-run-async
            `(progn
-              (require 'package)
-              (package-initialize)
+              (unless (locate-library "denote-web-render")
+                (require 'package)
+                (package-initialize))
+              (require 'denote-web-index)
               (require 'denote-web-render)
+              (dolist (pair ',index-snapshot)
+                (setf (map-elt denote-web-index--ids (car pair)) (cdr pair)))
               ,(denote-web-cache--render-loop-form 'input mount))
            (lambda (outcome)
              (setq settled t)
@@ -209,6 +228,7 @@ with the total number of merged entries once all workers finish."
       (let* ((shards (denote-web-cache--partition stale denote-web-warmup-workers))
              (remaining (length shards))
              (load-dirs (denote-web-cache--load-dirs))
+             (index-snapshot (denote-web-cache--index-snapshot))
              (finish (lambda (merged)
                        (setq total-merged (+ total-merged merged))
                        (setq remaining (1- remaining))
@@ -221,9 +241,11 @@ with the total number of merged entries once all workers finish."
           (let ((entries (seq-map (lambda (n)
                                     (list (plist-get n :id)
                                           (plist-get n :path)
-                                          (denote-web-cache--note-key n mount)))
+                                          (denote-web-cache--note-key n mount)
+                                          (plist-get n :silo)))
                                   notes)))
-            (denote-web-cache--spawn-sprite-worker entries mount load-dirs finish)))
+            (denote-web-cache--spawn-sprite-worker
+             entries mount load-dirs finish index-snapshot)))
         (length shards)))))
 
 (provide 'denote-web-cache)

@@ -110,5 +110,43 @@
                                  (denote-web-cache--stale-notes "/denote")))))
       (delete-directory dir t))))
 
+(ert-deftest denote-web-cache-warmup-resolves-denote-links ()
+  (let* ((dir (make-temp-file "denote-web-cache-links-" t))
+         (root-path (expand-file-name "20261227T100000--root.org" dir))
+         (child-path (expand-file-name "20261227T100001--child.org" dir))
+         (denote-web-cache-directory nil)
+         (denote-web-render--cache (make-hash-table :test #'equal))
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-cache--active-workers nil)
+         (captured-form nil)
+         (captured-input nil))
+    (unwind-protect
+        (progn
+          (write-region "#+title: Root\nRoot body\n" nil root-path nil 'silent)
+          (write-region "#+title: Child\n[[denote:20261227T100000][Root link]]\n"
+                        nil child-path nil 'silent)
+          (setf (map-elt denote-web-index--ids "20261227T100000")
+                (list :id "20261227T100000" :path root-path
+                      :title "Root" :silo "default"))
+          (setf (map-elt denote-web-index--ids "20261227T100001")
+                (list :id "20261227T100001" :path child-path
+                      :title "Child" :silo "default"))
+          (cl-letf (((symbol-function 'sprite-worker-run-async)
+                     (lambda (form cb &rest args)
+                       (setq captured-form form
+                             captured-input (plist-get args :input))
+                       (let ((denote-web-index--ids (make-hash-table :test #'equal))
+                             (input captured-input))
+                         (funcall cb (list :status 'ok
+                                           :value (eval form `((input . ,input))))))
+                       'fake-job)))
+            (denote-web-cache-warmup "/denote")
+            (should captured-form)
+            (let ((html (cdr (map-elt denote-web-render--cache "20261227T100001"))))
+              (should (stringp html))
+              (should (string-search "data-denote-id=\"20261227T100000\"" html))
+              (should-not (string-search "denote-unlinked-ref" html)))))
+      (delete-directory dir t))))
+
 (provide 'test-denote-web-cache)
 ;;; test-denote-web-cache.el ends here

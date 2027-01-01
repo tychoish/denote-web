@@ -613,7 +613,7 @@
                   (js-object :onMessage
                     (lambda (message)
                       (when (shouldRefreshMessage message wsMod (get state :silo))
-                        (funcall refresh t)
+                        (funcall refresh (= (get state :tab) "journal"))
                         (when (and (get state :enableJournal) (= (get state :tab) "journal"))
                           (funcall fetchJournal (get state :journalYear) (get state :journalMonth)))))))))
         (js-call ws :subscribe "index-updated") (js-call ws :subscribe "note-renamed") (js-call ws :subscribe "sync-status")
