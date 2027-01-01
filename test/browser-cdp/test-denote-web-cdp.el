@@ -29,6 +29,14 @@
 (defvar denote-web-allow-mutations)
 (defvar denote-web-allow-repo-sync)
 (defvar denote-web-cache-directory)
+(defvar denote-web-enable-journal)
+(defvar denote-web-enable-silos)
+(defvar denote-web-include-journal)
+(defvar denote-web-journal-directory)
+(defvar denote-web-journal-include-root-matches)
+(defvar denote-web-journal-keywords)
+(defvar denote-web-silo-directories)
+(defvar denote-web-silo-include-missing)
 (defvar magit-dash-repo-list)
 
 (defvar denote-web-cdp--root
@@ -69,6 +77,18 @@
   (denote-web-index-build)
   (webx-json '(:created t)))
 
+(defun denote-web-cdp--default-off-journal-handler (_request)
+  "Write a journal-subdir Org note into the default-off fixture directory."
+  (let ((jdir (expand-file-name "journal" denote-directory)))
+    (make-directory jdir t)
+    (write-region
+     "#+title: Plain journal note\nJournal body under default-off mode.\n"
+     nil
+     (expand-file-name "20261226T090000--plain-journal-note__journal.org" jdir)
+     nil 'silent))
+  (denote-web-index-build)
+  (webx-json '(:created t)))
+
 (defun denote-web-cdp--workspaces-fixture-handler (_request)
   "Render nested workspace components for browser E2E checks."
   (webx-html
@@ -87,6 +107,9 @@
         denote-web-cache-directory nil
         denote-web-allow-mutations t
         denote-web-allow-repo-sync t
+        denote-web-enable-silos nil
+        denote-web-enable-journal nil
+        denote-web-include-journal nil
         magit-dash-repo-list
         (list (magit-dash-repo--make :name "browser-fixture" :path directory)))
   (denote-web-cdp--seed-notes directory)
@@ -94,6 +117,8 @@
   (let ((app (webx-apps-get 'denote))
         (extra (list (webx-route 'POST "/component-markdown"
                                  #'denote-web-cdp--markdown-fixture-handler)
+                     (webx-route 'POST "/component-default-off-journal"
+                                 #'denote-web-cdp--default-off-journal-handler)
                      (webx-route 'GET "/component-workspaces"
                                  #'denote-web-cdp--workspaces-fixture-handler))))
     (aset app (cl-struct-slot-offset 'webx-app 'routes)
@@ -144,7 +169,7 @@
       ;; replacing the tree with the filter query.
       (cdp-page-wait-until
        page (lambda ()
-              (let ((raw (cdp-page-eval page "localStorage.getItem('denote/denote')")))
+              (let ((raw (cdp-page-eval page "localStorage.getItem('denote:/denote:default')")))
                 (and (stringp raw) (string-match-p "\"20261226T100000\":false" raw))))
        :message "Expected collapse state persisted to localStorage")
       (cdp-page-click page "#denote-toggle-library")
@@ -574,6 +599,43 @@
       (cdp-page-expect-text page ".webx-card .webx-btn" "Open Denote" :contains t)
       (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t)))))
 
+(defun dw--test-14-default-off-silo-journal (tr base _origin)
+  (let ((created (cdp-http-request 'POST (concat base "/component-default-off-journal"))))
+    (should (<= 200 (plist-get created :status) 299)))
+  (let* ((silos-resp (cdp-http-request 'GET (concat base "/api/silos")))
+         (silos-json (plist-get silos-resp :json))
+         (silos (plist-get silos-json :silos)))
+    (should (= (plist-get silos-resp :status) 200))
+    (should (eq (plist-get silos-json :enableSilos) :false))
+    (should (= (length silos) 1))
+    (should (equal (plist-get (car silos) :id) "default")))
+  (let* ((idx-resp (cdp-http-request 'GET (concat base "/api/index.json")))
+         (idx (plist-get idx-resp :json))
+         (notes (plist-get idx :notes))
+         (jnote (seq-find (lambda (n) (equal (plist-get n :id) "20261226T090000")) notes)))
+    (should (= (plist-get idx-resp :status) 200))
+    (should (eq (plist-get idx :enableSilos) :false))
+    (should (eq (plist-get idx :enableJournal) :false))
+    (should (eq (plist-get idx :includeJournal) :false))
+    (should jnote)
+    (should (eq (plist-get jnote :isJournal) :false)))
+  (dolist (path '("/api/journal" "/journal" "/journal/browse" "/s/secondary/browse"))
+    (let ((resp (cdp-http-request 'GET (concat base path))))
+      (should (= (plist-get resp :status) 404))))
+  (cdp-with-context (page tr :viewport '(1280 800))
+    (cdp-page-goto page (concat base "/"))
+    (cdp-page-expect-text page "#denote-cache-status" "synced locally" :contains t)
+    (cdp-page-expect-count page "#denote-silo-select" 0)
+    (cdp-page-expect-count page "#denote-toggle-journal" 0)
+    (cdp-page-expect-count page "#denote-include-journal" 0)
+    (cdp-page-expect-count page "#denote-journal" 0)
+    ;; Journal subdir note remains an ordinary note when journal mode is off.
+    (cdp-page-click-role page "button" "Table" t)
+    (cdp-page-expect-text page "#denote-table tbody" "Plain journal note" :contains t)
+    (cdp-page-click-role page "button" "Table" t)
+    (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"] .denote-tree-count" "2")
+    (should-not (cdp-page-errors page))))
+
 (webx-test-define-e2e-suite denote-web-cdp
   :root denote-web-cdp--root
   :setup-fn 'denote-web-cdp--fixture-setup
@@ -592,7 +654,229 @@
            ("nested-workspaces" dw--test-10-nested-workspaces)
            ("markdown" dw--test-11-markdown)
            ("fonts" dw--test-12-fonts)
-           ("new-ui" dw--test-13-new-ui)))
+           ("new-ui" dw--test-13-new-ui)
+           ("default-off-silo-journal" dw--test-14-default-off-silo-journal)))
+
+;;; Opted-in multi-silo and journal fixture suite
+
+(defconst denote-web-cdp--sj-primary-notes
+  '(("20261226T100000==7a--root__context.org" .
+     "#+title: Primary root\nPrimary body.\n[[denote:20261227T100000][Secondary root link]]\n")
+    ("20261226T100001==7a1--child__work.org" .
+     "#+title: Primary child\nPrimary child body.\n")
+    ("20261226T100004--unsequenced__work.org" .
+     "#+title: Primary unsequenced\nUnsequenced body.\n")
+    ("20261220T090000--winter-plans__journal_plan.org" .
+     "#+title: Winter plans\nRoot planning note tagged journal.\n"))
+  "Seed notes written into the primary silo.")
+
+(defconst denote-web-cdp--sj-journal-notes
+  '(("20261226T080000--morning-log__journal.org" .
+     "#+title: Morning log\nMorning Org journal entry.\n")
+    ("20261226T200000--evening-log__journal.md" .
+     "---\ntitle: \"Evening log\"\ntags: [journal]\nidentifier: \"20261226T200000\"\n---\n\nEvening Markdown journal entry.\n")
+    ("20261115T090000--november-log__journal.org" .
+     "#+title: November log\nNovember journal entry.\n"))
+  "Seed journal entries written into primary silo's `journal/' directory.")
+
+(defconst denote-web-cdp--sj-secondary-notes
+  '(("20261227T100000==7a--silo-two-root__work.org" .
+     "#+title: Silo two root\nSecondary body with same 7a sequence.\n[[denote:20261226T100000][Primary root link]]\n"))
+  "Seed notes written into the secondary silo with matching sequence `7a'.")
+
+(defun denote-web-cdp--sj-write-notes (dir entries)
+  "Write filename/content alist ENTRIES into DIR."
+  (make-directory dir t)
+  (dolist (entry entries)
+    (write-region (cdr entry) nil (expand-file-name (car entry) dir) nil 'silent)))
+
+(defun denote-web-cdp--sj-fixture-setup (directory)
+  "Configure isolated multi-silo + journal fixture under DIRECTORY."
+  (let ((primary (expand-file-name "primary" directory))
+        (secondary (expand-file-name "secondary" directory))
+        (missing (expand-file-name "missing-silo" directory)))
+    (denote-web-cdp--sj-write-notes primary denote-web-cdp--sj-primary-notes)
+    (denote-web-cdp--sj-write-notes (expand-file-name "journal" primary)
+                                    denote-web-cdp--sj-journal-notes)
+    (denote-web-cdp--sj-write-notes secondary denote-web-cdp--sj-secondary-notes)
+    (process-file "git" nil nil nil "init" "-q" primary)
+    (process-file "git" nil nil nil "init" "-q" secondary)
+    (setq denote-directory primary
+          denote-web-cache-directory nil
+          denote-web-allow-mutations t
+          denote-web-allow-repo-sync t
+          denote-web-enable-silos t
+          denote-web-silo-directories (list secondary missing)
+          denote-web-silo-include-missing t
+          denote-web-enable-journal t
+          denote-web-include-journal nil
+          denote-web-journal-directory nil
+          denote-web-journal-keywords nil
+          denote-web-journal-include-root-matches nil
+          magit-dash-repo-list
+          (list (magit-dash-repo--make :name "primary-silo" :path primary)
+                (magit-dash-repo--make :name "secondary-silo" :path secondary)))
+    (denote-web-register)))
+
+(defun dw--sj-test-1-silo-switching-and-missing (tr base _origin)
+  (let* ((resp (cdp-http-request 'GET (concat base "/api/silos")))
+         (json (plist-get resp :json))
+         (silos (plist-get json :silos))
+         (missing (seq-find (lambda (s) (equal (plist-get s :id) "missing-silo")) silos)))
+    (should (= (plist-get resp :status) 200))
+    (should (eq (plist-get json :enableSilos) t))
+    (should (= (length silos) 3))
+    (should missing)
+    (should (eq (plist-get missing :available) :false)))
+  (dolist (path '("/s/missing-silo/browse" "/api/index.json?silo=missing-silo"))
+    (let ((resp (cdp-http-request 'GET (concat base path))))
+      (should (= (plist-get resp :status) 404))))
+  (cdp-with-context (page tr :viewport '(1280 800))
+    (cdp-page-goto page (concat base "/"))
+    (cdp-page-expect-text page "#denote-cache-status" "synced locally" :contains t)
+    (cdp-page-expect-count page "#denote-silo-select option" 3)
+    (should (eq (cdp-page-eval
+                 page
+                 "document.querySelector('#denote-silo-select option[value=\"missing-silo\"]')?.disabled")
+                t))
+    (cdp-page-expect-text page "#denote-silo-select option[value=\"missing-silo\"]"
+                          "unavailable" :contains t)
+    ;; Primary silo isolates its own 7a tree from secondary's 7a note.
+    (cdp-page-expect-text page "#denote-tree" "Primary root" :contains t)
+    (should-not (string-match-p "Silo two root" (cdp-page-inner-text page "#denote-tree")))
+    ;; Switch to secondary silo.
+    (cdp-page-eval
+     page
+     "(() => { const sel = document.getElementById('denote-silo-select'); sel.value = 'secondary'; sel.dispatchEvent(new Event('change', {bubbles: true})); })()")
+    (cdp-page-expect-url page "/s/secondary/\\'" :regexp t)
+    (cdp-page-expect-text page "#denote-tree" "Silo two root" :contains t)
+    (should-not (string-match-p "Primary root" (cdp-page-inner-text page "#denote-tree")))
+    (cdp-page-click-role page "button" "Table" t)
+    (cdp-page-expect-count page "#denote-table tbody tr" 1)
+    (cdp-page-expect-text page "#denote-table tbody" "Silo two root" :contains t)
+    ;; Open cross-silo link to primary root: updates #denote-silo-select and sidebar without clobbering reader.
+    (cdp-page-click-text page "#denote-table a" "Silo two root")
+    (cdp-page-expect-text page "#denote-reader" "Secondary body" :contains t)
+    (cdp-page-click-role page "link" "Primary root link" t)
+    (cdp-page-expect-url page "/n/20261226T100000\\'" :regexp t)
+    (cdp-page-expect-text page "#denote-reader h1" "Primary root" :contains t)
+    (cdp-page-expect-value page "#denote-silo-select" "default")
+    (cdp-page-expect-text page "#denote-tree" "Primary root" :contains t)
+    (cdp-page-expect-text page "details[data-webx-collapse-id=\"20261226T100000\"] .denote-tree-count" "1")
+    (should-not (string-match-p "Silo two root" (cdp-page-inner-text page "#denote-tree")))
+    (should-not (cdp-page-errors page))))
+
+(defun dw--sj-test-2-journal-tree-table-and-calendar (tr base _origin)
+  (cdp-with-context (page tr :viewport '(1280 800))
+    (cdp-page-goto page (concat base "/"))
+    (cdp-page-expect-text page "#denote-cache-status" "synced locally" :contains t)
+    (cdp-page-expect-count page "#denote-toggle-journal" 1)
+    ;; Root journal-tagged note stays visible; journal/ entries stay hidden from Tree and Table.
+    (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"] .denote-tree-count" "2")
+    (cdp-page-click page "details[data-webx-collapse-id=\"__unsequenced__\"] > summary")
+    (cdp-page-expect-text page "#denote-tree" "Winter plans" :contains t)
+    (should-not (string-match-p "Morning log" (cdp-page-inner-text page "#denote-tree")))
+    (should-not (string-match-p "Evening log" (cdp-page-inner-text page "#denote-tree")))
+    (should-not (string-match-p "November log" (cdp-page-inner-text page "#denote-tree")))
+    (cdp-page-click-role page "button" "Table" t)
+    (cdp-page-expect-count page "#denote-table tbody tr" 4)
+    (cdp-page-expect-text page "#denote-table tbody" "Winter plans" :contains t)
+    (should-not (string-match-p "Morning log" (cdp-page-inner-text page "#denote-table")))
+    ;; Opt in via #denote-include-journal checkbox.
+    (cdp-page-click page "#denote-toggle-library")
+    (should (eq (cdp-page-eval page "document.getElementById('denote-include-journal').checked")
+                :false))
+    (cdp-page-click page "#denote-include-journal")
+    (cdp-page-expect-count page "#denote-table tbody tr" 7)
+    (cdp-page-expect-text page "#denote-table tbody" "Morning log" :contains t)
+    (cdp-page-expect-text page "#denote-table tbody" "Evening log" :contains t)
+    (cdp-page-click-role page "button" "Table" t)
+    (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"] .denote-tree-count" "5")
+    (cdp-page-expect-text page "#denote-tree" "Morning log" :contains t)
+    ;; Uncheck again and open dedicated Journal view.
+    (cdp-page-click page "#denote-include-journal")
+    (cdp-page-click page "#denote-toggle-library")
+    (cdp-page-expect-text page "details[data-webx-collapse-id=\"__unsequenced__\"] .denote-tree-count" "2")
+    (should-not (string-match-p "Morning log" (cdp-page-inner-text page "#denote-tree")))
+    (cdp-page-click page "#denote-toggle-journal")
+    (cdp-page-expect-url page "/journal\\'" :regexp t)
+    (cdp-page-expect-visible page "#denote-journal")
+    (cdp-page-expect-text page ".denote-journal-count" "3 entries")
+    ;; Same-day count badge on 2026-12-26.
+    (cdp-page-expect-text page "button[data-date=\"2026-12-26\"] .denote-journal-cal-count" "2")
+    ;; Switch to previous month and open November entry.
+    (cdp-page-click page ".denote-journal-cal-prev")
+    (cdp-page-expect-text page ".denote-journal-cal-title" "November 2026")
+    (cdp-page-click page "button[data-date=\"2026-11-15\"]")
+    (cdp-page-expect-text page "#denote-reader h1" "November log" :contains t)
+    (cdp-page-expect-count page ".denote-journal-nav-prev" 0)
+    (cdp-page-expect-count page ".denote-journal-nav-next" 1)
+    ;; Navigate Next across mixed .org and .md entries on the same day.
+    (cdp-page-click page ".denote-journal-nav-next")
+    (cdp-page-expect-text page "#denote-reader h1" "Morning log" :contains t)
+    (cdp-page-expect-count page ".denote-journal-nav-prev" 1)
+    (cdp-page-expect-count page ".denote-journal-nav-next" 1)
+    (cdp-page-click page ".denote-journal-nav-next")
+    (cdp-page-expect-text page "#denote-reader h1" "Evening log" :contains t)
+    (cdp-page-expect-count page ".denote-journal-nav-prev" 1)
+    (cdp-page-expect-count page ".denote-journal-nav-next" 0)
+    (should-not (cdp-page-errors page))))
+
+(defun dw--sj-test-3-journal-mobile-touch-targets (tr base _origin)
+  (cdp-with-context (page tr :viewport '(390 844) :has-touch t :is-mobile t)
+    (cdp-page-goto page (concat base "/journal"))
+    (cdp-page-expect-visible page "#denote-journal")
+    (let ((cal-heights
+           (cdp-page-eval
+            page
+            "Array.from(document.querySelectorAll('.denote-journal-cal-nav button, .denote-journal-cal-btn, #denote-silo-select')).map(el => Math.round(el.getBoundingClientRect().height))")))
+      (should (> (length cal-heights) 0))
+      (dolist (h cal-heights)
+        (should (>= h 44))))
+    (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t))
+    (cdp-page-click page "button[data-date=\"2026-12-26\"]")
+    (cdp-page-click-text page "#denote-journal-day-2026-12-26 a" "Morning log")
+    (cdp-page-expect-text page "#denote-reader h1" "Morning log" :contains t)
+    (let ((nav-heights
+           (cdp-page-eval
+            page
+            "Array.from(document.querySelectorAll('.denote-journal-nav a')).map(el => Math.round(el.getBoundingClientRect().height))")))
+      (should (= (length nav-heights) 2))
+      (dolist (h nav-heights)
+        (should (>= h 44))))
+    (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t))))
+
+(defun dw--sj-test-4-no-js-silo-and-journal (tr base _origin)
+  (cdp-with-context (page tr :js-enabled nil :viewport '(1280 800))
+    (cdp-page-goto page (concat base "/s/secondary/browse"))
+    (cdp-page-expect-count page "script" 0)
+    (cdp-page-expect-text page ".denote-silo-nav" "missing-silo (unavailable)" :contains t)
+    (cdp-page-expect-text page ".webx-results" "Silo two root" :contains t)
+    (should-not (string-match-p "Primary root" (cdp-page-inner-text page "main")))
+    (cdp-page-goto page (concat base "/browse"))
+    (cdp-page-expect-text page ".webx-results" "Winter plans" :contains t)
+    (should-not (string-match-p "Morning log" (cdp-page-inner-text page "main")))
+    (cdp-page-goto page (concat base "/browse?includeJournal=1"))
+    (cdp-page-expect-text page ".webx-results" "Morning log" :contains t)
+    (cdp-page-goto page (concat base "/journal/browse"))
+    (cdp-page-expect-count page "script" 0)
+    (cdp-page-expect-text page "main" "Morning log" :contains t)
+    (cdp-page-expect-text page "main" "Evening log" :contains t)
+    (cdp-page-expect-text page "main" "November log" :contains t)
+    (cdp-page-click-role page "link" "Morning log" t)
+    (cdp-page-expect-url page "/read/20261226T080000\\'" :regexp t)
+    (cdp-page-expect-visible page ".denote-journal-nav")))
+
+(webx-test-define-e2e-suite denote-web-silo-journal-cdp
+  :root denote-web-cdp--root
+  :setup-fn 'denote-web-cdp--sj-fixture-setup
+  :requires '(denote-web webx-view magit-dash)
+  :prefix "/denote"
+  :daemon-prefix "dw-sj-cdp"
+  :cases '(("silo-switching-and-missing" dw--sj-test-1-silo-switching-and-missing)
+           ("journal-tree-table-and-calendar" dw--sj-test-2-journal-tree-table-and-calendar)
+           ("journal-mobile-touch-targets" dw--sj-test-3-journal-mobile-touch-targets)
+           ("no-js-silo-and-journal" dw--sj-test-4-no-js-silo-and-journal)))
 
 (provide 'test-denote-web-cdp)
 ;;; test-denote-web-cdp.el ends here

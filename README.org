@@ -23,10 +23,17 @@ Unchanged file content is reused by modification time and size.
 :END:
 - Tree: collapsible hierarchy with remembered folds, sequence-prefix
   narrowing, breadcrumbs, depth limits and dimmed matching ancestors.
+  Single-clicking a branch title expands or collapses it; double-clicking or
+  pressing Enter opens the note. Narrowing to a sequence prefix opens its
+  initial note when no note inside that scope is currently displayed.
 - Table: natural sequence sorting, sortable headers, configurable columns
   for sequence, title, tags, ID, filename, directory and modification time.
+  Optional =silo= and =date= columns are hidden by default.
 - Reader: Org HTML, stable Denote/custom/heading links, ancestor navigation,
-  backlinks and browser Back/Forward history.
+  backlinks and browser Back/Forward history. Unresolvable Org links (missing
+  Denote targets or non-web schemes such as =info:=) render inline with a
+  dotted-underline =.denote-unlinked-ref= span and explanatory tooltip rather
+  than broken anchors.
 - Search: asynchronous literal content search using ripgrep, with git-grep
   fallback for tracked notes when ripgrep is unavailable.
 
@@ -60,27 +67,103 @@ in the Tailscale account, configure webx for =tailscale-serve= mode, and use
 =M-x webx-tailnet-serve-enable= for the running shared host. The host's
 Tailnet HTTPS smoke test is pending account-side Serve enablement.
 
+* Optional silos and journals
+:PROPERTIES:
+:CUSTOM_ID: silos-and-journals
+:END:
+Both multi-silo support and journal browsing default to =nil=. With defaults,
+the header omits the silo switcher and Journal button, unsequenced journal
+notes behave as ordinary notes, and silo/journal routes return HTTP 404.
+Neither =denote-silo= nor =denote-journal= is a hard dependency, and
+=denote-web= never uses optional =(require ... nil t)= calls or calls
+=make-directory= during read-only scans.
+
+** Multi-silo support
+:PROPERTIES:
+:CUSTOM_ID: silos
+:END:
+- =denote-web-enable-silos= (default =nil=): enables discovery, indexing, and
+  switching across configured secondary silos.
+- =denote-web-silo-directories= (default =nil=): explicit list of secondary
+  silo directories. When =nil=, secondary silos are discovered from
+  =denote-directory= and upstream =denote-silo-directories= (when bound).
+- =denote-web-silo-include-missing= (default =nil=): controls whether missing
+  or unreadable silos appear as disabled =(unavailable)= options in switcher
+  controls. =GET /api/silos= always reports them with =available: false=
+  without creating directories.
+
+Denote IDs remain globally unique across all indexed silos (duplicate IDs
+raise an error naming both paths). Per-silo sequence maps keep matching
+sequence signatures isolated across silos. Canonical note URLs remain =/n/:id=;
+opening a cross-silo link updates the active silo switcher and sidebar index
+without clobbering the reader. When =denote-silo= is already loaded,
+=denote-web= delegates membership checks to =denote-silo-path-is-silo-p= and
+secondary-silo mutations to =denote-silo-with-silo= via =fboundp= guards.
+
+** Journal browsing
+:PROPERTIES:
+:CUSTOM_ID: journals
+:END:
+- =denote-web-enable-journal= (default =nil=): enables journal classification,
+  the dedicated Journal view, journal APIs, and plain =/journal/browse= pages.
+- =denote-web-include-journal= (default =nil=): when journal mode is enabled,
+  unsequenced journal entries stay hidden from both Tree and Table views
+  unless this option or the Filter popover's =Include journal= checkbox is
+  enabled.
+- =denote-web-journal-directory= (default =nil=): overrides the journal
+  directory; when =nil=, auto-detects from =denote-journal-directory= (when
+  bound) or =<silo>/journal/=.
+- =denote-web-journal-keywords= (default =nil=): overrides journal keyword
+  matching; when =nil=, reads =denote-journal-keyword= (falling back to
+  =denote-web-journal-fallback-keywords=, default ='("journal")=, if unset or
+  function-valued so read-only scans never prompt).
+- =denote-web-journal-include-root-matches= (default =nil=): when =nil=,
+  keyword-matching notes outside the journal directory remain ordinary notes,
+  matching upstream =denote-journal= behavior.
+
+When =denote-journal= is already loaded and the journal directory exists,
+=denote-web= delegates classification to =denote-journal-file-is-journal-p= /
+=denote-journal-filename-is-journal-p= and opted-in =POST /api/journal=
+creation to =denote-journal-path-to-new-or-existing-entry= /
+=denote-journal-new-entry= via =fboundp= guards. Missing journal directories
+never trigger upstream =make-directory=.
+
 * Routes
 :PROPERTIES:
 :CUSTOM_ID: routes
 :END:
 All paths are relative to the mount prefix.
 
-| Route                         | Behavior                              |
-|-------------------------------+---------------------------------------|
-| GET /                         | Browser shell                         |
-| GET /n/:id                    | Stable note page                      |
-| GET /seq/:seq                 | 302 to canonical ID; 409 if ambiguous |
-| GET /tree/:seq                | Sequence subset                       |
-| GET /:filename                | Indexed legacy filename redirect      |
-| GET /api/index.json           | Notes, tags, saved filters, flags     |
-| GET /api/notes/:id             | HTML, backlinks and breadcrumbs       |
-| GET /api/search?q=             | Async literal content search          |
-| GET /api/repo/status          | Async git and synchronization status  |
-| POST /api/repo/sync           | Opt-in async synchronization           |
-| POST /api/notes               | Opt-in capture                        |
-| POST /api/notes/:id/retag      | Opt-in tag update                     |
-| POST /api/notes/:id/rename     | Opt-in title/tag/sequence update       |
+| Route                         | Behavior                                     |
+|-------------------------------+----------------------------------------------|
+| GET /                         | Browser shell                                |
+| GET /n/:id                    | Stable note page (cross-silo aware)          |
+| GET /seq/:seq                 | 302 to canonical ID; 409 if ambiguous        |
+| GET /tree/:seq                | Sequence subset                              |
+| GET /journal                  | Opt-in Journal view (404 when disabled)      |
+| GET /journal/browse           | Opt-in plain HTML journal timeline           |
+| GET /s/:silo/                 | Opt-in silo-scoped shell (404 when disabled) |
+| GET /s/:silo/tree/:seq        | Opt-in silo-scoped sequence subset           |
+| GET /s/:silo/journal          | Opt-in silo-scoped Journal view              |
+| GET /s/:silo/browse           | Opt-in silo-scoped plain HTML index          |
+| GET /s/:silo/journal/browse   | Opt-in silo-scoped plain HTML journal        |
+| GET /s/:silo/tags             | Opt-in silo-scoped tag index                 |
+| GET /s/:silo/tags/:tag        | Opt-in silo-scoped tag listing               |
+| GET /:filename                | Indexed legacy filename redirect             |
+| GET /api/index.json           | Notes, tags, saved filters, feature flags    |
+| GET /api/notes/:id            | HTML, backlinks, breadcrumbs, journal nav    |
+| GET /api/silos                | Configured silos and availability state      |
+| GET /api/journal              | Opt-in journal calendar and grouped entries  |
+| POST /api/journal             | Opt-in journal capture (mutations + journal) |
+| GET /api/search?q=            | Async literal content search                 |
+| GET /api/repo/status          | Async git and synchronization status         |
+| POST /api/repo/sync           | Opt-in async synchronization                 |
+| POST /api/notes               | Opt-in capture                               |
+| POST /api/notes/:id/retag     | Opt-in tag update                            |
+| POST /api/notes/:id/rename    | Opt-in title/tag/sequence update             |
+
+Index, search, repo, and mutation routes accept optional =?silo=<id>= (and
+=?includeJournal=true|false= on index and plain browse routes).
 
 WebSocket topics are =index-updated=, =note-renamed= and =sync-status=.
 
@@ -98,14 +181,21 @@ live in =test/frontend/*.test.eli=, compile into =assets/test-dist/=, and run
 in headless Chromium via =webx-test-frontend-browser=. Browser assets and
 source maps in =assets/dist/= are built during packaging and CI.
 
-=test/browser-cdp/test-denote-web-cdp.el= runs all 13 browser E2E tests in
-pure Elisp via =cdp.el= and =webx-test-cdp= against an owned =--fg-daemon=
-Emacs (using its in-file fixture setup), temporary sample notes, and a
-loopback listener on an ephemeral port (zero Node.js or Playwright required).
-Installed Emacs packages are used by default; =WEBX_TEST_PACKAGE_DIRECTORY=
-can select another package store. The tests cover desktop/mobile navigation,
-capture, origin rejection, WebSocket rename refresh, sync completion, fuzzy
-filtering, collapse persistence and subset history. No live notes are needed.
+=test/browser-cdp/test-denote-web-cdp.el= runs browser E2E suites in pure
+Elisp via =cdp.el= and =webx-test-cdp= against owned =--fg-daemon= Emacs
+instances (using their in-file fixture setups), temporary sample notes, and
+loopback listeners on ephemeral ports (zero Node.js or Playwright required).
+The default-off =denote-web-cdp= suite has 14 cases (including verifying
+silo/journal controls remain absent and disabled routes return 404). The
+opted-in =denote-web-silo-journal-cdp= suite covers multi-silo switching,
+per-silo sequence isolation, missing-silo handling, cross-silo =/n/:id=
+navigation, Tree/Table journal exclusion and opt-in, calendar month navigation
+with mixed =.org=/=.md= same-day entries, 44px mobile touch targets at 390px,
+and zero-JS =/s/:silo/browse= and =/journal/browse= views. Installed Emacs
+packages are used by default; =WEBX_TEST_PACKAGE_DIRECTORY= can select
+another package store. The tests cover desktop/mobile navigation, capture,
+origin rejection, WebSocket rename refresh, sync completion, fuzzy filtering,
+collapse persistence and subset history. No live notes are needed.
 
 CI (=.github/workflows/ci.yml=) runs =tychoish/elisp-ci/lint@main=,
 =tychoish/elisp-ci@main=, and =tychoish/elisp-ci/webx@main= for linting, ERT
