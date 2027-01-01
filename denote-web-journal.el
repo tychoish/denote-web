@@ -8,7 +8,6 @@
 ;;; Code:
 
 (require 'calendar)
-(require 'cl-lib)
 (require 'denote)
 (require 'map)
 (require 'seq)
@@ -253,42 +252,33 @@ avoids re-parsing filename keywords."
                :count (map-elt counts key)))
        keys))))
 
+(defun denote-web-journal--group-months (entries year)
+  "Group journal ENTRIES for YEAR into reverse-chronological month plists."
+  (let ((by-month (seq-group-by
+                   (lambda (entry)
+                     (string-to-number
+                      (substring (denote-web-journal--entry-date-key entry) 5 7)))
+                   entries)))
+    (seq-map
+     (lambda (group)
+       (list :month (car group)
+             :key (format "%04d-%02d" year (car group))
+             :entries (cdr group)))
+     (sort by-month (lambda (a b) (> (car a) (car b)))))))
+
 (defun denote-web-journal-group (entries)
   "Group journal ENTRIES into reverse-chronological year and month plists."
-  (let ((sorted (denote-web-journal--sort-desc entries))
-        (years nil)
-        (cur-year nil)
-        (cur-months nil)
-        (cur-month nil)
-        (cur-items nil))
-    (cl-flet ((flush-month ()
-                (when cur-month
-                  (push (list :month cur-month
-                              :key (format "%04d-%02d" cur-year cur-month)
-                              :entries (nreverse cur-items))
-                        cur-months)
-                  (setq cur-month nil cur-items nil)))
-              (flush-year ()
-                (when cur-year
-                  (push (list :year cur-year
-                              :months (nreverse cur-months))
-                        years)
-                  (setq cur-year nil cur-months nil))))
-      (dolist (entry sorted)
-        (let* ((date (denote-web-journal--entry-date-key entry))
-               (year (string-to-number (substring date 0 4)))
-               (month (string-to-number (substring date 5 7))))
-          (when (not (eql year cur-year))
-            (flush-month)
-            (flush-year)
-            (setq cur-year year))
-          (when (not (eql month cur-month))
-            (flush-month)
-            (setq cur-month month))
-          (push entry cur-items)))
-      (flush-month)
-      (flush-year))
-    (nreverse years)))
+  (let* ((sorted (denote-web-journal--sort-desc entries))
+         (by-year (seq-group-by
+                   (lambda (entry)
+                     (string-to-number
+                      (substring (denote-web-journal--entry-date-key entry) 0 4)))
+                   sorted)))
+    (seq-map
+     (lambda (group)
+       (list :year (car group)
+             :months (denote-web-journal--group-months (cdr group) (car group))))
+     (sort by-year (lambda (a b) (> (car a) (car b)))))))
 
 (defun denote-web-journal-month-calendar (entries year month)
   "Build calendar grid metadata for ENTRIES in integer YEAR and MONTH."

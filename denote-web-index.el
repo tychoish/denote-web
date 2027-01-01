@@ -183,6 +183,29 @@ recomputing journal detection rules during batch builds."
     (let ((denote-directory dir))
       (denote-directory-files nil nil t nil t))))
 
+(defun denote-web-index--index-file
+    (path silos journal-configs ids paths sequences silo-sequences seen-paths)
+  "Index single note file PATH into hash tables if unseen and owned.
+Modifies IDS, PATHS, SEQUENCES, SILO-SEQUENCES, and SEEN-PATHS."
+  (let ((expanded (expand-file-name path)))
+    (unless (map-elt seen-paths expanded)
+      (setf (map-elt seen-paths expanded) t)
+      (when-let* ((owner (denote-web-index--owner-for-path
+                          path silos journal-configs))
+                  (id (and (file-regular-p path)
+                           (denote-retrieve-filename-identifier path))))
+        (let* ((silo-id (plist-get owner :id))
+               (jcfg (map-elt journal-configs silo-id))
+               (signature (denote-retrieve-filename-signature path))
+               (note (denote-web-index--metadata path id silo-id jcfg)))
+          (when-let* ((existing (map-elt ids id)))
+            (error "Duplicate Denote identifier %s: %s and %s"
+                   id (plist-get existing :path) expanded))
+          (setf (map-elt ids id) note)
+          (setf (map-elt paths expanded) id)
+          (denote-web-index--record-sequence
+           silo-id signature id silo-sequences sequences))))))
+
 (defun denote-web-index-build (&rest _ignored)
   "Rebuild metadata from live Denote files and notify update listeners."
   (let* ((old (map-values denote-web-index--ids))
@@ -195,26 +218,9 @@ recomputing journal detection rules during batch builds."
          (paths (make-hash-table :test #'equal))
          (seen-paths (make-hash-table :test #'equal)))
     (dolist (pair scan-pairs)
-      (let ((dir (car pair)))
-        (dolist (path (denote-web-index--scan-files dir))
-          (let ((expanded (expand-file-name path)))
-            (unless (map-elt seen-paths expanded)
-              (setf (map-elt seen-paths expanded) t)
-              (when-let* ((owner (denote-web-index--owner-for-path
-                                  path silos journal-configs))
-                          (id (and (file-regular-p path)
-                                   (denote-retrieve-filename-identifier path))))
-                (let* ((silo-id (plist-get owner :id))
-                       (jcfg (map-elt journal-configs silo-id))
-                       (signature (denote-retrieve-filename-signature path))
-                       (note (denote-web-index--metadata path id silo-id jcfg)))
-                  (when-let* ((existing (map-elt ids id)))
-                    (error "Duplicate Denote identifier %s: %s and %s"
-                           id (plist-get existing :path) expanded))
-                  (setf (map-elt ids id) note)
-                  (setf (map-elt paths expanded) id)
-                  (denote-web-index--record-sequence
-                   silo-id signature id silo-sequences sequences))))))))
+      (dolist (path (denote-web-index--scan-files (car pair)))
+        (denote-web-index--index-file
+         path silos journal-configs ids paths sequences silo-sequences seen-paths)))
     (setq denote-web-index--ids ids)
     (setq denote-web-index--paths paths)
     (setq denote-web-index--sequences sequences)

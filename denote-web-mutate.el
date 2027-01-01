@@ -176,6 +176,58 @@ Delegates to `denote-journal' entry helpers when loaded and safe."
                               (format-time-string "%A %-e %B %Y" target-time))))
         (denote entry-title keywords 'org jdir date-str nil nil))))))
 
+(defun denote-web-mutate--assert-journal-clean (matches)
+  "Signal `user-error' if any entry in MATCHES has unsaved edits in Emacs."
+  (dolist (entry matches)
+    (when-let* ((buf (get-file-buffer (plist-get entry :path)))
+                ((buffer-modified-p buf)))
+      (user-error "Journal entry has unsaved changes in Emacs"))))
+
+(defun denote-web-mutate--execute-journal (request data silo)
+  "Open or create a journal entry for REQUEST, DATA, and SILO."
+  (let* ((silo-id (plist-get silo :id))
+         (date-arg (plist-get data :date))
+         (target-time (if date-arg
+                          (or (denote-valid-date-p date-arg)
+                              (user-error "Invalid date: %s" date-arg))
+                        (current-time)))
+         (iso-date (format-time-string "%F" target-time))
+         (interval (intern (or (plist-get data :interval) "daily")))
+         (force-new (and (plist-get data :new)
+                         (not (eq (plist-get data :new) :false))))
+         (jcfg (denote-web-journal-config (plist-get silo :root)))
+         (matches (seq-filter
+                   (lambda (entry)
+                     (denote-web-mutate--journal-match-p
+                      entry target-time interval))
+                   (denote-web-index-notes silo-id t)))
+         (existing (car (sort matches
+                              (lambda (a b)
+                                (string-greaterp (plist-get a :id)
+                                                 (plist-get b :id)))))))
+    (denote-web-mutate--assert-journal-clean matches)
+    (if (and existing (not force-new))
+        (let ((id (plist-get existing :id)))
+          (webx-json
+           (list :id id
+                 :silo silo-id
+                 :date (plist-get existing :journal-date)
+                 :created :false
+                 :url (concat (webx-request-prefix request) "/n/" id))
+           :status 200))
+      (let* ((path (denote-web-mutate--create-journal-entry
+                    silo jcfg target-time date-arg interval
+                    (plist-get data :title) force-new))
+             (id (denote-retrieve-filename-identifier path)))
+        (denote-web-index-build)
+        (webx-json
+         (list :id id
+               :silo silo-id
+               :date iso-date
+               :created t
+               :url (concat (webx-request-prefix request) "/n/" id))
+         :status 201)))))
+
 (defun denote-web-mutate-journal (request)
   "Open or create an opt-in journal entry described by REQUEST."
   (cond
@@ -190,51 +242,7 @@ Delegates to `denote-journal' entry helpers when loaded and safe."
                (silo (denote-web-mutate--resolve-silo request data)))
           (if (null silo)
               (webx-error 404 "Unknown or unavailable silo")
-            (let* ((silo-id (plist-get silo :id))
-                   (date-arg (plist-get data :date))
-                   (target-time (if date-arg
-                                    (or (denote-valid-date-p date-arg)
-                                        (user-error "Invalid date: %s" date-arg))
-                                  (current-time)))
-                   (iso-date (format-time-string "%F" target-time))
-                   (interval (intern (or (plist-get data :interval) "daily")))
-                   (force-new (and (plist-get data :new)
-                                   (not (eq (plist-get data :new) :false))))
-                   (jcfg (denote-web-journal-config (plist-get silo :root)))
-                   (matches (seq-filter
-                             (lambda (entry)
-                               (denote-web-mutate--journal-match-p
-                                entry target-time interval))
-                             (denote-web-index-notes silo-id t)))
-                   (existing (car (sort matches
-                                        (lambda (a b)
-                                          (string-greaterp (plist-get a :id)
-                                                           (plist-get b :id)))))))
-              (dolist (entry matches)
-                (when-let* ((buf (get-file-buffer (plist-get entry :path))))
-                  (when (buffer-modified-p buf)
-                    (user-error "Journal entry has unsaved changes in Emacs"))))
-              (if (and existing (not force-new))
-                  (let ((id (plist-get existing :id)))
-                    (webx-json
-                     (list :id id
-                           :silo silo-id
-                           :date (plist-get existing :journal-date)
-                           :created :false
-                           :url (concat (webx-request-prefix request) "/n/" id))
-                     :status 200))
-                (let* ((path (denote-web-mutate--create-journal-entry
-                              silo jcfg target-time date-arg interval
-                              (plist-get data :title) force-new))
-                       (id (denote-retrieve-filename-identifier path)))
-                  (denote-web-index-build)
-                  (webx-json
-                   (list :id id
-                         :silo silo-id
-                         :date iso-date
-                         :created t
-                         :url (concat (webx-request-prefix request) "/n/" id))
-                   :status 201))))))
+            (denote-web-mutate--execute-journal request data silo)))
       (user-error (webx-error 400 (error-message-string err)))
       (json-parse-error (webx-error 400 "Invalid JSON"))))))
 
