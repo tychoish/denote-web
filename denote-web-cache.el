@@ -137,7 +137,9 @@ Returns the number of merged entries."
                (mapcar (lambda (lib)
                          (when-let* ((path (locate-library lib)))
                            (file-name-directory path)))
-                       '("denote-web-render" "webx-dom" "commonmark-gfm"
+                       '("denote-web-render" "denote-web-index"
+                         "denote-web-silo" "denote-web-journal"
+                         "webx-dom" "commonmark-gfm"
                          "modus-themes" "denote" "denote-sequence")))))
 
 (defun denote-web-cache--render-loop-form (entries-sym mount)

@@ -134,5 +134,69 @@
             (should-not (string-search "[BROKEN LINK:" html))))
       (delete-directory directory t))))
 
+(ert-deftest denote-web-render-silo-scoping-and-cross-silo-links ()
+  (let* ((root (make-temp-file "dw-render-silo-" t))
+         (silo-a (expand-file-name "silo-a" root))
+         (silo-b (expand-file-name "silo-b" root))
+         (denote-directory silo-a)
+         (denote-web-enable-silos t)
+         (denote-web-silo-directories (list silo-b))
+         (denote-web-index--ids (make-hash-table :test #'equal))
+         (denote-web-index--paths (make-hash-table :test #'equal))
+         (denote-web-index--sequences (make-hash-table :test #'equal))
+         (denote-web-index--silo-sequences (make-hash-table :test #'equal))
+         (denote-web-render--cache (make-hash-table :test #'equal))
+         (denote-web-after-index-update-functions nil)
+         (a-root (expand-file-name "20261226T090001==7--a-root.org" silo-a))
+         (a-child (expand-file-name "20261226T090002==7a--a-child.org" silo-a))
+         (b-root (expand-file-name "20261226T090003==7--b-root.org" silo-b))
+         (b-child (expand-file-name "20261226T090004==7a--b-child.org" silo-b)))
+    (unwind-protect
+        (progn
+          (make-directory silo-a t)
+          (make-directory silo-b t)
+          (write-region "#+title: A Root\n" nil a-root nil 'silent)
+          (write-region "#+title: A Child\n[[denote:20261226T090001][A Root]]\n[[denote:20261226T090004][B Child]]\n"
+                        nil a-child nil 'silent)
+          (write-region "#+title: B Root\n" nil b-root nil 'silent)
+          (write-region "#+title: B Child\n[[denote:20261226T090001][A Root from B]]\n"
+                        nil b-child nil 'silent)
+          (denote-web-index-build)
+          ;; Bare ID cache key unchanged.
+          (let ((html (denote-web-render-note "20261226T090002" "/denote")))
+            (should (map-elt denote-web-render--cache "20261226T090002"))
+            ;; Same-silo link omits data-denote-silo.
+            (should (string-search
+                     "<a href=\"/denote/n/20261226T090001\" data-denote-id=\"20261226T090001\">A Root</a>"
+                     html))
+            ;; Cross-silo link stays canonical /n/:id with data-denote-silo hint.
+            (should (string-search
+                     "<a href=\"/denote/n/20261226T090004\" data-denote-id=\"20261226T090004\" data-denote-silo=\"silo-b\">B Child</a>"
+                     html)))
+          ;; Backlinks, breadcrumbs, and series respect silo separation.
+          (should (equal '("20261226T090002")
+                         (mapcar (lambda (n) (plist-get n :id))
+                                 (denote-web-render-backlinks "20261226T090001"))))
+          (should (equal '("20261226T090004")
+                         (mapcar (lambda (n) (plist-get n :id))
+                                 (denote-web-render-backlinks "20261226T090001" "silo-b"))))
+          (should (equal '("20261226T090001")
+                         (mapcar (lambda (n) (plist-get n :id))
+                                 (denote-web-render-breadcrumbs "20261226T090002"))))
+          (should (equal '("20261226T090003")
+                         (mapcar (lambda (n) (plist-get n :id))
+                                 (denote-web-render-breadcrumbs "20261226T090004"))))
+          (should (equal '("20261226T090001" "20261226T090002")
+                         (mapcar (lambda (n) (plist-get n :id))
+                                 (denote-web-render-series "20261226T090002"))))
+          (should (equal '("20261226T090003" "20261226T090004")
+                         (mapcar (lambda (n) (plist-get n :id))
+                                 (denote-web-render-series "20261226T090004"))))
+          (should (equal "20261226T090002"
+                         (denote-web-render-resolve-target "7a" "default")))
+          (should (equal "20261226T090004"
+                         (denote-web-render-resolve-target "7a" "silo-b"))))
+      (delete-directory root t))))
+
 (provide 'test-denote-web-render)
 ;;; test-denote-web-render.el ends here

@@ -83,5 +83,32 @@
             (should-not denote-web-cache--active-workers)))
       (delete-directory dir t))))
 
+(ert-deftest denote-web-cache-stale-notes-span-silos-with-bare-id-keys ()
+  (let* ((dir (make-temp-file "denote-web-cache-silos-" t))
+         (a (expand-file-name "20261227T110001--a.org" dir))
+         (b (expand-file-name "20261227T110002--b.org" dir))
+         (denote-web-render--cache (make-hash-table :test #'equal))
+         (denote-web-index--ids (make-hash-table :test #'equal)))
+    (unwind-protect
+        (progn
+          (write-region "a" nil a nil 'silent)
+          (write-region "b" nil b nil 'silent)
+          (setf (map-elt denote-web-index--ids "20261227T110001")
+                (list :id "20261227T110001" :path a :silo "default"))
+          (setf (map-elt denote-web-index--ids "20261227T110002")
+                (list :id "20261227T110002" :path b :silo "silo-b"))
+          (let ((stale-ids (sort (mapcar (lambda (n) (plist-get n :id))
+                                         (denote-web-cache--stale-notes "/denote"))
+                                 #'string-lessp)))
+            (should (equal '("20261227T110001" "20261227T110002") stale-ids)))
+          (setf (map-elt denote-web-render--cache "20261227T110001")
+                (cons (denote-web-cache--note-key
+                       (map-elt denote-web-index--ids "20261227T110001") "/denote")
+                      "<p>A</p>"))
+          (should (equal '("20261227T110002")
+                         (mapcar (lambda (n) (plist-get n :id))
+                                 (denote-web-cache--stale-notes "/denote")))))
+      (delete-directory dir t))))
+
 (provide 'test-denote-web-cache)
 ;;; test-denote-web-cache.el ends here

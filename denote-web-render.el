@@ -23,18 +23,22 @@ unconditionally, and `never' omits it."
   "HTML cached by ID, path, mtime, size, and mount prefix.")
 (defvar denote-web-render--prefix ""
   "Mount prefix used during the current export.")
+(defvar denote-web-render--current-silo nil
+  "Silo ID of the note currently being exported.")
 (defvar denote-web-render--extracted-drawer-begins nil
   "Buffer positions of leading Org drawers already moved to metadata.")
 
-(defun denote-web-render-resolve-target (target)
-  "Resolve indexed ID, sequence, or legacy filename TARGET to an ID."
+(defun denote-web-render-resolve-target (target &optional silo)
+  "Resolve indexed ID, sequence, or legacy filename TARGET to an ID.
+Optional SILO scopes sequence and filename resolution."
   (or (plist-get (denote-web-index-get target) :id)
       (map-elt denote-web-index--paths (expand-file-name target))
-      (plist-get (denote-web-index-by-seq target) :id)
+      (plist-get (denote-web-index-by-seq target silo) :id)
       (plist-get (seq-find
                   (lambda (note)
                     (equal target (file-name-nondirectory (plist-get note :path))))
-                  (map-values denote-web-index--ids)) :id)))
+                  (denote-web-index-notes silo t))
+                 :id)))
 
 (defun denote-web-render--heading-anchor (title)
   "Return a deterministic anchor for heading TITLE."
@@ -61,9 +65,16 @@ unconditionally, and `never' omits it."
       anchor))
    (t search)))
 
-(defun denote-web-render--export-buffer (path prefix)
-  "Export buffer text from PATH with PREFIX, preserving text on fallback."
-  (let ((original (buffer-string)))
+(defun denote-web-render--export-buffer (path prefix &optional silo)
+  "Export buffer text from PATH with PREFIX, preserving text on fallback.
+Optional SILO identifies the source note's owning silo for cross-silo links."
+  (let ((original (buffer-string))
+        (denote-web-render--current-silo
+         (or silo
+             (when-let* ((id (map-elt denote-web-index--paths (expand-file-name path)))
+                         (note (denote-web-index-get id)))
+               (or (plist-get note :silo) denote-web-silo-default-id))
+             denote-web-silo-default-id)))
     (condition-case err
         (cond
          ((equal "org" (file-name-extension path)) (denote-web-render--org prefix))
@@ -166,13 +177,21 @@ Return a plist with :format, :source, and :begin, or nil when absent."
          (search (cadr parts))
          (note (denote-web-index-get id)))
     (if note
-        (let ((anchor (denote-web-render--search-anchor id search)))
-          (format "<a href=\"%s/n/%s%s\" data-denote-id=\"%s\">%s</a>"
+        (let* ((anchor (denote-web-render--search-anchor id search))
+               (target-silo (or (plist-get note :silo) denote-web-silo-default-id))
+               (current-silo (or denote-web-render--current-silo
+                                 denote-web-silo-default-id))
+               (silo-attr (if (not (equal target-silo current-silo))
+                              (format " data-denote-silo=\"%s\""
+                                      (org-html-encode-plain-text target-silo))
+                            "")))
+          (format "<a href=\"%s/n/%s%s\" data-denote-id=\"%s\"%s>%s</a>"
                   (org-html-encode-plain-text denote-web-render--prefix)
                   (url-hexify-string id)
                   (if (string-empty-p anchor) ""
                     (concat "#" (url-hexify-string anchor)))
                   (org-html-encode-plain-text id)
+                  silo-attr
                   (or description
                       (org-html-encode-plain-text
                        (or (plist-get note :title) id)))))
@@ -251,6 +270,7 @@ Other drawers fall back to `org-html-drawer' with CONTENTS and INFO."
   "Return HTML for indexed ID under mount PREFIX, caching disk versions."
   (let* ((note (or (denote-web-index-get id) (user-error "Unknown note: %s" id)))
          (path (plist-get note :path))
+         (silo (or (plist-get note :silo) denote-web-silo-default-id))
          (attributes (file-attributes path))
          (key (list path (file-attribute-modification-time attributes)
                     (file-attribute-size attributes) (or prefix "")))
@@ -259,7 +279,7 @@ Other drawers fall back to `org-html-drawer' with CONTENTS and INFO."
         (cdr cached)
       (with-temp-buffer
         (insert-file-contents path)
-        (let ((html (denote-web-render--export-buffer path (or prefix ""))))
+        (let ((html (denote-web-render--export-buffer path (or prefix "") silo)))
           (setf (map-elt denote-web-render--cache id) (cons key html))
           html)))))
 
@@ -271,15 +291,24 @@ Other drawers fall back to `org-html-drawer' with CONTENTS and INFO."
       :translate-alist '((link . denote-web-render--link)
                          (drawer . denote-web-render--drawer)))))
 
-(defun denote-web-render-backlinks (id)
-  "Return indexed notes linking to ID."
-  (seq-filter (lambda (note) (member id (plist-get note :links)))
-              (map-values denote-web-index--ids)))
+(defun denote-web-render--scope-silo (id &optional silo)
+  "Return effective silo filter for note ID given optional SILO."
+  (or silo
+      (when-let* ((note (denote-web-index-get id)))
+        (plist-get note :silo))
+      denote-web-silo-default-id))
 
-(defun denote-web-render-breadcrumbs (id)
-  "Return sequence ancestors of note ID, ordered from root to parent."
+(defun denote-web-render-backlinks (id &optional silo)
+  "Return indexed notes linking to ID within SILO (defaults to ID's silo)."
+  (let ((scope (denote-web-render--scope-silo id silo)))
+    (seq-filter (lambda (note) (member id (plist-get note :links)))
+                (denote-web-index-notes scope t))))
+
+(defun denote-web-render-breadcrumbs (id &optional silo)
+  "Return sequence ancestors of note ID in SILO, from root to parent."
   (let* ((note (denote-web-index-get id))
-         (signature (plist-get note :sequence)))
+         (signature (plist-get note :sequence))
+         (scope (denote-web-render--scope-silo id silo)))
     (seq-sort-by
      (lambda (ancestor) (length (denote-sequence-split (plist-get ancestor :sequence))))
      #'<
@@ -288,23 +317,24 @@ Other drawers fall back to `org-html-drawer' with CONTENTS and INFO."
         (and (not (equal id (plist-get ancestor :id)))
              (not (string-empty-p (plist-get ancestor :sequence)))
              (denote-web-index-prefix-p (plist-get ancestor :sequence) signature)))
-      (map-values denote-web-index--ids)))))
+      (denote-web-index-notes scope t)))))
 
-(defun denote-web-render-series (id)
-  "Return indexed notes in the same sequence family as ID, sorted naturally.
+(defun denote-web-render-series (id &optional silo)
+  "Return indexed notes in the same sequence family as ID within SILO.
 Uses `denote-sequence-sort-sequences' and component boundary matching so
 e.g. 7a1 never matches 7a10."
   (when-let* ((note (denote-web-index-get id))
               (signature (plist-get note :sequence))
               ((and (stringp signature) (not (string-empty-p signature))))
               (root (car (denote-sequence-split signature)))
+              (scope (denote-web-render--scope-silo id silo))
               (family (seq-filter
                        (lambda (candidate)
                          (let ((cand-sig (plist-get candidate :sequence)))
                            (and (stringp cand-sig)
                                 (not (string-empty-p cand-sig))
                                 (denote-web-index-prefix-p root cand-sig))))
-                       (map-values denote-web-index--ids))))
+                       (denote-web-index-notes scope t))))
     (let ((ordered-seqs (denote-sequence-sort-sequences
                          (delete-dups (seq-map (lambda (n) (plist-get n :sequence)) family))))
           (ranks (make-hash-table :test #'equal))
